@@ -1,0 +1,356 @@
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { CLI_VERSION, EXIT, parseAssignments, run } from '../src/index.js';
+
+const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
+
+let cwd: string;
+
+interface Result {
+  code: number;
+  stdout: string;
+  stderr: string;
+}
+
+async function brain(...argv: string[]): Promise<Result> {
+  let stdout = '';
+  let stderr = '';
+  const code = await run(['--today', '2026-11-29', ...argv], {
+    cwd,
+    env: {},
+    stdout: (t) => (stdout += t),
+    stderr: (t) => (stderr += t),
+  });
+  return { code, stdout, stderr };
+}
+
+async function ok(...argv: string[]): Promise<string> {
+  const result = await brain(...argv);
+  expect(result.stderr).toBe('');
+  expect(result.code).toBe(EXIT.ok);
+  return result.stdout;
+}
+
+beforeEach(async () => {
+  cwd = await mkdtemp(join(tmpdir(), 'brain-cli-'));
+});
+afterEach(async () => {
+  await rm(cwd, { recursive: true, force: true });
+});
+
+async function seed(): Promise<void> {
+  await ok('init', '--owner', 'alice', '--wip-cap', '1');
+  await writeFile(
+    join(cwd, 'ledger/config.yaml'),
+    'owners:\n  - handle: alice\n    wip_cap: 1\n  - handle: bob\n    wip_cap: 2\ndefault_wip_cap: 3\n',
+  );
+  await ok(
+    'new',
+    'goal',
+    '--title',
+    'Ship it',
+    '--owner',
+    'alice',
+    '--set',
+    'metric=shipped',
+    '--set',
+    'target_date=2026-12-31',
+    '--set',
+    'review_date=2026-12-15',
+  );
+  const task = [
+    '--owner',
+    'alice',
+    '--status',
+    'ready',
+    '--set',
+    'kind=task',
+    '--set',
+    'next_action=write code',
+    '--set',
+    'due=2026-12-05',
+    '--set',
+    'risk_class=standard',
+    '--set',
+    'checker=bob',
+    '--set',
+    'goal=GOAL-0001',
+  ];
+  await ok('new', 'work_item', '--title', 'First task', ...task);
+  await ok('new', 'work_item', '--title', 'Second task', ...task);
+  const linked = await ok(
+    'new',
+    'spec',
+    '--title',
+    'Spec for the first task',
+    '--owner',
+    'alice',
+    '--status',
+    'approved',
+    '--set',
+    'work_item=WI-0001',
+    '--set',
+    'in_order_to=learn',
+    '--set',
+    'done_test=a test passes',
+  );
+  expect(linked).toMatch(/Linked work\/WI-0001.md to SPEC-0001/);
+}
+
+describe('brain init and check', () => {
+  it('REQ-020 REQ-026 initializes an empty ledger that passes check', async () => {
+    expect(await ok('init', '--owner', 'alice')).toMatch(/Initialized ledger/);
+    expect(await ok('check')).toMatch(/OK: 0 records/);
+    expect(await ok('init', '--owner', 'alice')).toMatch(/already exists/);
+  });
+
+  it('REQ-013 REQ-026 fails check with readable messages naming record, file and gate', async () => {
+    await seed();
+    await writeFile(
+      join(cwd, 'ledger/work/WI-0009.md'),
+      '---\nid: WI-0009\ntype: work_item\ntitle: Sneaky\nowner: alice\nstatus: active\nkind: task\ncreated: 2026-11-29\nupdated: 2026-11-29\nnext_action: x\ndue: 2026-12-01\nrisk_class: low\nchecker: alice\n---\n',
+    );
+    const result = await brain('check');
+    expect(result.code).toBe(EXIT.refused);
+    expect(result.stderr).toContain(
+      '[G2 spec first] WI-0009 (work/WI-0009.md): a task that is active must link an approved spec',
+    );
+    expect(result.stderr).toMatch(/1 problem\(s\)/);
+  });
+
+  it('REQ-026 prints JSON issues', async () => {
+    await seed();
+    const result = await brain('check', '--json');
+    expect(JSON.parse(result.stdout)).toEqual({ ok: true, records: 4, issues: [] });
+  });
+
+  it('REQ-026 uses --ledger to point at another folder', async () => {
+    await ok('--ledger', 'elsewhere', 'init', '--owner', 'bob');
+    expect(await ok('-l', 'elsewhere', 'check')).toMatch(/elsewhere/);
+  });
+
+  it('REQ-026 fails check when the ledger has no config', async () => {
+    const result = await brain('check');
+    expect(result.code).toBe(EXIT.refused);
+    expect(result.stderr).toMatch(/\[config\] config.yaml: config.yaml is missing/);
+  });
+});
+
+describe('brain new and list', () => {
+  it('REQ-021 REQ-022 creates records with allocated ids', async () => {
+    await seed();
+    const listed = await ok('list', '--type', 'work_item');
+    expect(listed).toMatch(/WI-0001 +ready +alice +First task/);
+    expect(listed).toMatch(/WI-0002/);
+    const json = JSON.parse(await ok('list', '--json', '--text', 'second')) as { id: string }[];
+    expect(json.map((r) => r.id)).toEqual(['WI-0002']);
+    expect(await ok('list', '--owner', 'nobody')).toBe('No records match.\n');
+  });
+
+  it('REQ-021 refuses an invalid record with the field named', async () => {
+    await seed();
+    const result = await brain('new', 'goal', '--title', 'x', '--owner', 'alice');
+    expect(result.code).toBe(EXIT.refused);
+    expect(result.stderr).toMatch(/metric/);
+  });
+
+  it('REQ-021 rejects an unknown type as a usage error', async () => {
+    await seed();
+    const result = await brain('new', 'epic', '--title', 'x', '--owner', 'alice');
+    expect(result.code).toBe(EXIT.usage);
+    expect(result.stderr).toMatch(/unknown type "epic"/);
+  });
+
+  it('REQ-025 reports a missing required option as a usage error', async () => {
+    const result = await brain('stop', 'WI-0001');
+    expect(result.code).toBe(EXIT.usage);
+    expect(result.stderr).toMatch(/--reason/);
+  });
+});
+
+describe('brain next, close and stop', () => {
+  it('REQ-011 REQ-023 starts the next item that passes the gates and skips one with no approved spec', async () => {
+    await seed();
+    await ok('stop', 'WI-0001', '--reason', 'covered elsewhere');
+    // WI-0002 has no spec: refused by G2, so nothing starts.
+    const refused = await brain('next');
+    expect(refused.code).toBe(EXIT.refused);
+    expect(refused.stderr).toMatch(/Skipped WI-0002: .*G2 spec first/s);
+  });
+
+  it('REQ-012 REQ-023 REQ-024 REQ-025 runs a full cycle and enforces the WIP cap', async () => {
+    await seed();
+    await ok(
+      'new',
+      'spec',
+      '--title',
+      'Spec two',
+      '--owner',
+      'alice',
+      '--status',
+      'approved',
+      '--set',
+      'work_item=WI-0002',
+      '--set',
+      'in_order_to=learn',
+      '--set',
+      'done_test=passes',
+    );
+    await ok(
+      'new',
+      'work_item',
+      '--title',
+      'patch',
+      '--owner',
+      'alice',
+      '--status',
+      'ready',
+      '--set',
+      'kind=task',
+      '--set',
+      'next_action=x',
+      '--set',
+      'due=2026-12-30',
+      '--set',
+      'risk_class=low',
+      '--set',
+      'checker=alice',
+      '--set',
+      'spec=SPEC-0002',
+    );
+    expect(await ok('next', 'WI-0001')).toMatch(/Started WI-0001 .*status active/);
+    const overCap = await brain('next', 'WI-0002');
+    expect(overCap.code).toBe(EXIT.refused);
+    expect(overCap.stderr).toMatch(/G3 WIP cap.*close or stop one first: WI-0001/s);
+    expect(await ok('close', 'WI-0001')).toMatch(/Closed WI-0001 .*status done/);
+    expect(await ok('next', '--owner', 'alice')).toMatch(/Started WI-0002/);
+    const stopped = await ok('stop', 'WI-0002', '--reason', 'exit reached', '--json');
+    expect((JSON.parse(stopped) as { data: { status: string } }).data.status).toBe('stopped');
+    expect(await readFile(join(cwd, 'ledger/work/WI-0002.md'), 'utf8')).toMatch(
+      /Reason: exit reached/,
+    );
+    expect(await ok('check')).toMatch(/^OK: 6 records/);
+  });
+
+  it('REQ-023 says so when nothing is ready', async () => {
+    await ok('init', '--owner', 'alice');
+    const result = await brain('next');
+    expect(result.code).toBe(EXIT.refused);
+    expect(result.stderr).toMatch(/no ready work item to start/);
+  });
+
+  it('rejects a bad --today', async () => {
+    await ok('init', '--owner', 'alice');
+    const result = await run(['--today', 'tomorrow', 'check'], {
+      cwd,
+      env: {},
+      stdout: () => undefined,
+      stderr: () => undefined,
+    });
+    expect(result).toBe(EXIT.usage);
+  });
+});
+
+describe('more commands', () => {
+  it('REQ-022 filters the list by status', async () => {
+    await seed();
+    const ready = await ok('list', '--status', 'ready');
+    expect(ready).toMatch(/WI-0001/);
+    expect(ready).toMatch(/WI-0002/);
+    expect(ready).not.toMatch(/GOAL-0001/);
+    await ok('stop', 'WI-0002', '--reason', 'not needed');
+    const stopped = await ok('list', '--status', 'stopped', '--type', 'work_item');
+    expect(stopped).toMatch(/WI-0002 +stopped/);
+    expect(stopped).not.toMatch(/WI-0001/);
+  });
+
+  it('REQ-024 refuses to close an item that is not active and leaves the file alone', async () => {
+    await seed();
+    const before = await readFile(join(cwd, 'ledger/work/WI-0001.md'), 'utf8');
+    const result = await brain('close', 'WI-0001');
+    expect(result.code).toBe(EXIT.refused);
+    expect(result.stderr).toMatch(
+      /Refused: WI-0001 is ready; only an active work_item can be closed/,
+    );
+    expect(await readFile(join(cwd, 'ledger/work/WI-0001.md'), 'utf8')).toBe(before);
+  });
+
+  it('prints the version and help and exits 0', async () => {
+    const version = await brain('--version');
+    expect(version.code).toBe(EXIT.ok);
+    expect(version.stdout.trim()).toBe(CLI_VERSION);
+    const pkg = JSON.parse(await readFile(join(repoRoot, 'packages/cli/package.json'), 'utf8')) as {
+      version: string;
+    };
+    expect(CLI_VERSION).toBe(pkg.version);
+    const help = await brain('--help');
+    expect(help.code).toBe(EXIT.ok);
+    expect(help.stdout).toMatch(/Usage: brain/);
+  });
+});
+
+describe('this repository', () => {
+  it('REQ-040 its own ledger passes brain check', async () => {
+    const result = await brain('--ledger', join(repoRoot, 'ledger'), 'check');
+    expect(result.stderr).toBe('');
+    expect(result.code).toBe(EXIT.ok);
+  });
+
+  it('REQ-027 pnpm run ci includes the ledger check against ./ledger', async () => {
+    const pkg = JSON.parse(await readFile(join(repoRoot, 'package.json'), 'utf8')) as {
+      scripts: Record<string, string>;
+    };
+    expect(pkg.scripts['check:ledger']).toMatch(
+      /packages\/cli\/dist\/bin\.js check --ledger ledger/,
+    );
+    expect(pkg.scripts.ci).toMatch(/pnpm check:ledger/);
+  });
+
+  it('REQ-041 CI runs every check on Node 22 and 24', async () => {
+    const workflow = await readFile(join(repoRoot, '.github/workflows/ci.yml'), 'utf8');
+    expect(workflow).toMatch(/node: \[22, 24\]/);
+    expect(workflow).toMatch(/run: pnpm run ci/);
+    const pkg = JSON.parse(await readFile(join(repoRoot, 'package.json'), 'utf8')) as {
+      scripts: Record<string, string>;
+    };
+    for (const step of ['build', 'typecheck', 'lint', 'format:check', 'test', 'check:ledger']) {
+      expect(pkg.scripts.ci).toContain(`pnpm ${step}`);
+    }
+    expect(pkg.scripts.lint).toMatch(/--max-warnings 0/);
+  });
+});
+
+describe('parseAssignments', () => {
+  it('REQ-021 reads YAML values and dotted keys', () => {
+    expect(
+      parseAssignments([
+        'kind=task',
+        'budget.max_cost_usd=2.5',
+        'budget.max_wall_clock_minutes=30',
+        'attendees=[a, b]',
+        'due=2026-12-01',
+        'empty=',
+      ]),
+    ).toEqual({
+      kind: 'task',
+      budget: { max_cost_usd: 2.5, max_wall_clock_minutes: 30 },
+      attendees: ['a', 'b'],
+      due: '2026-12-01',
+      empty: '',
+    });
+  });
+
+  it('REQ-021 rejects a pair without =', () => {
+    expect(() => parseAssignments(['nope'])).toThrow(/key=value/);
+  });
+
+  it('REQ-021 rejects field names that could reach the object prototype', () => {
+    for (const key of ['__proto__.status', 'constructor.prototype.x', 'a..b', 'budget.__proto__']) {
+      expect(() => parseAssignments([`${key}=active`])).toThrow(/bad field name/);
+    }
+    expect(({} as Record<string, unknown>).status).toBeUndefined();
+  });
+});

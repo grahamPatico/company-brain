@@ -1,0 +1,60 @@
+name: Feature (as a spec)
+description: Propose a feature. In this project every change starts as a spec with a purpose, a done test and an owner.
+title: 'spec: '
+labels: [spec]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This project is spec first: no work item goes active without an approved spec (gate G2).
+        A good spec says why the work matters, how anyone can tell it is done, and who owns it.
+        Read docs/design/outline.md and docs/specs/phase-1.md first so the proposal fits the current phase.
+  - type: textarea
+    id: in-order-to
+    attributes:
+      label: In order to
+      description: The outcome this serves. One or two sentences, starting with "In order to".
+      placeholder: In order to ...
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: What to build or change, and what it will not do.
+    validations:
+      required: true
+  - type: textarea
+    id: done-test
+    attributes:
+      label: Done test
+      description: A check that anyone, not just the builder, can run to show the work is done. Prefer a command or a test name.
+      placeholder: 'brain check exits non-zero and names the record when ...'
+    validations:
+      required: true
+  - type: input
+    id: owner
+    attributes:
+      label: Owner
+      description: The GitHub handle that will own this work. Write "me" if it is you, or "unowned" if you are only proposing.
+    validations:
+      required: true
+  - type: dropdown
+    id: phase
+    attributes:
+      label: Phase
+      description: Which build phase in docs/design/outline.md section 8 this belongs to.
+      options:
+        - phase-0
+        - phase-1
+        - phase-2
+        - phase-3
+        - not sure
+    validations:
+      required: true
+  - type: input
+    id: links
+    attributes:
+      label: Related ledger ids
+      description: Any GOAL, WI, SPEC or DEC ids this relates to.
+      placeholder: 'GOAL-0001, WI-0002'

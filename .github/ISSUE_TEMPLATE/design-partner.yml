@@ -1,0 +1,58 @@
+name: Design partner
+description: Offer to run your team's weekly review from a company-brain ledger and tell us what breaks.
+title: 'design partner: '
+labels: [design-partner]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Design partners run the rhythm on real work and report what helps and what gets in the way.
+        This issue is public. Do not share private details about your organization here.
+        We will follow up in this thread.
+  - type: input
+    id: team
+    attributes:
+      label: Team size
+      description: How many people would take part.
+      placeholder: '2 to 6'
+    validations:
+      required: true
+  - type: input
+    id: kind-of-work
+    attributes:
+      label: Kind of work
+      description: In general terms, for example software, support, operations or hardware.
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: How you track work today
+      description: Tools and habits, in general terms.
+    validations:
+      required: true
+  - type: textarea
+    id: hope
+    attributes:
+      label: What you hope this fixes
+    validations:
+      required: true
+  - type: dropdown
+    id: start
+    attributes:
+      label: When you could start
+      options:
+        - Within 2 weeks
+        - Within a month
+        - Later
+    validations:
+      required: true
+  - type: checkboxes
+    id: commitment
+    attributes:
+      label: Commitment
+      options:
+        - label: We can hold a weekly review from the ledger for at least four weeks in a row.
+          required: true
+        - label: We understand the design is untested and early.
+          required: true

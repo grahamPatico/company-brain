@@ -1,0 +1,36 @@
+{
+  "name": "company-brain",
+  "private": true,
+  "description": "One ledger, one tracker, every agent: a plain-text company brain with gates enforced in the tool.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "packageManager": "pnpm@10.34.9",
+  "engines": {
+    "node": ">=22"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/grahamPatico/company-brain.git"
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -b && tsc -p packages/ledger/test && tsc -p packages/cli/test && tsc -p packages/mcp-server/test",
+    "lint": "tsc -b && eslint . --max-warnings 0",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "check:ledger": "node packages/cli/dist/bin.js check --ledger ledger",
+    "clean": "tsc -b --clean",
+    "ci": "pnpm build && pnpm typecheck && pnpm lint && pnpm format:check && pnpm test && pnpm check:ledger"
+  },
+  "devDependencies": {
+    "@eslint/js": "9.39.5",
+    "@types/node": "22.20.7",
+    "eslint": "9.39.5",
+    "prettier": "3.10.1",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.74.0",
+    "vitest": "4.1.12"
+  }
+}

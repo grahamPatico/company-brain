@@ -1,0 +1,38 @@
+{
+  "name": "@company-brain/cli",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The brain command line: init, new, list, next, close, stop and check over a company-brain ledger.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/grahamPatico/company-brain.git",
+    "directory": "packages/cli"
+  },
+  "bin": {
+    "brain": "./dist/bin.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -b"
+  },
+  "dependencies": {
+    "@company-brain/ledger": "workspace:*",
+    "commander": "14.0.3",
+    "yaml": "2.9.1"
+  }
+}

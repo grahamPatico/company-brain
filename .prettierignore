@@ -1,0 +1,10 @@
+node_modules/
+dist/
+coverage/
+pnpm-lock.yaml
+*.tsbuildinfo
+.worktrees/
+# Ledger records and docs are prose; their formatting is reviewed by people.
+/ledger/
+/docs/
+*.md

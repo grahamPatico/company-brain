@@ -1,0 +1,38 @@
+{
+  "name": "@company-brain/mcp-server",
+  "version": "0.1.0",
+  "private": true,
+  "description": "MCP server over a company-brain ledger. Agents may read and propose; they may never approve, close or change a gate.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/grahamPatico/company-brain.git",
+    "directory": "packages/mcp-server"
+  },
+  "bin": {
+    "brain-mcp": "./dist/bin.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -b"
+  },
+  "dependencies": {
+    "@company-brain/ledger": "workspace:*",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "zod": "4.6.7"
+  }
+}

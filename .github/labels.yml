@@ -1,0 +1,45 @@
+# Labels for this repository. Create them once with scripts/sync-labels.sh (needs the gh CLI),
+# which creates or updates each label below.
+# Colors are hex without the leading "#".
+- name: phase-0
+  color: 'c5def5'
+  description: 'Phase 0: run the rhythm by hand'
+- name: phase-1
+  color: '1d76db'
+  description: 'Phase 1: the smallest useful brain'
+- name: phase-2
+  color: '0e4a8f'
+  description: 'Phase 2: touch real work'
+- name: phase-3
+  color: '5319e7'
+  description: 'Phase 3: one front door, packs and self-improvement'
+- name: gate
+  color: 'd93f0b'
+  description: 'Gates: spec first, one owner, WIP cap and later gates'
+- name: ledger
+  color: '0e8a16'
+  description: 'Ledger record format, schemas and the ledger package'
+- name: cli
+  color: 'fbca04'
+  description: 'The brain command line tool'
+- name: mcp
+  color: '006b75'
+  description: 'The MCP server (read and propose only)'
+- name: docs
+  color: '0075ca'
+  description: 'Documentation, ADRs and specs'
+- name: good first issue
+  color: '7057ff'
+  description: 'Small, well scoped and a good place to start'
+- name: design-partner
+  color: 'e99695'
+  description: 'Teams offering to run the rhythm on real work'
+- name: bug
+  color: 'b60205'
+  description: 'Something does not work as documented'
+- name: spec
+  color: 'bfdadc'
+  description: 'A proposed feature written as a spec'
+- name: dependencies
+  color: 'ededed'
+  description: 'Dependency updates'

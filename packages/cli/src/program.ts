@@ -1,0 +1,359 @@
+import { createRequire } from 'node:module';
+import { resolve } from 'node:path';
+import {
+  activateWorkItem,
+  checkLedger,
+  closeRecord,
+  createRecord,
+  formatIssue,
+  GateError,
+  initLedger,
+  isIsoDate,
+  isRecordType,
+  loadLedger,
+  queryRecords,
+  RECORD_TYPES,
+  startNext,
+  stopRecord,
+  type LedgerRecord,
+  type OperationOptions,
+  type WriteResult,
+} from '@company-brain/ledger';
+import { Command, CommanderError, Option } from 'commander';
+import { parse as parseYaml } from 'yaml';
+
+export interface RunContext {
+  cwd?: string;
+  env?: Record<string, string | undefined>;
+  stdout?: (text: string) => void;
+  stderr?: (text: string) => void;
+}
+
+const { version } = createRequire(import.meta.url)('../package.json') as { version: string };
+
+/** The CLI version, read from this package's package.json. */
+export const CLI_VERSION = version;
+
+/** Exit codes: 0 ok, 1 a gate or check refused, 2 a usage error. */
+export const EXIT = { ok: 0, refused: 1, usage: 2 } as const;
+
+class UsageError extends Error {
+  override name = 'UsageError';
+}
+
+interface GlobalOptions {
+  ledger: string;
+  today?: string;
+}
+
+/** Field name parts that could reach Object.prototype, so they are never accepted. */
+const FORBIDDEN_PARTS = new Set(['__proto__', 'constructor', 'prototype']);
+
+/** Parse `key=value` pairs. Values are read as YAML, so `3`, `[a, b]` and `{x: 1}` work. */
+export function parseAssignments(pairs: readonly string[]): Record<string, unknown> {
+  const fields: Record<string, unknown> = {};
+  for (const pair of pairs) {
+    const eq = pair.indexOf('=');
+    if (eq <= 0) throw new UsageError(`--set expects key=value, got "${pair}"`);
+    const key = pair.slice(0, eq).trim();
+    const raw = pair.slice(eq + 1);
+    const path = key.split('.');
+    if (path.some((part) => part === '' || FORBIDDEN_PARTS.has(part))) {
+      throw new UsageError(`bad field name "${key}"`);
+    }
+    let value: unknown;
+    try {
+      value = raw === '' ? '' : parseYaml(raw);
+    } catch {
+      value = raw;
+    }
+    // Dates and ids stay strings even when YAML would read them otherwise.
+    if (typeof value !== 'string' && isIsoDate(raw.trim())) value = raw.trim();
+    let target = fields;
+    for (const part of path.slice(0, -1)) {
+      const existing = Object.hasOwn(target, part) ? target[part] : undefined;
+      if (typeof existing !== 'object' || existing === null || Array.isArray(existing)) {
+        target[part] = {};
+      }
+      target = target[part] as Record<string, unknown>;
+    }
+    const last = path[path.length - 1] ?? '';
+    target[last] = value;
+  }
+  return fields;
+}
+
+function collect(value: string, previous: string[]): string[] {
+  return [...previous, value];
+}
+
+function describe(record: LedgerRecord): string {
+  const data = record.data as unknown as Record<string, unknown>;
+  const extra =
+    record.type === 'work_item'
+      ? `  next: ${String(data.next_action)}  due: ${String(data.due)}`
+      : '';
+  return `${record.id}  ${record.data.status.padEnd(10)} ${record.data.owner.padEnd(14)} ${record.data.title}${extra}`;
+}
+
+/** Build the `brain` command. Output goes through the context, so tests can capture it. */
+export function createProgram(context: RunContext = {}): Command {
+  const cwd = context.cwd ?? process.cwd();
+  const env = context.env ?? process.env;
+  const out = context.stdout ?? ((text: string) => process.stdout.write(text));
+  const err = context.stderr ?? ((text: string) => process.stderr.write(text));
+  const println = (text = ''): void => {
+    out(`${text}\n`);
+  };
+
+  const program = new Command('brain');
+  program
+    .description('Work with a company-brain ledger: plain Markdown records with gates enforced.')
+    .version(CLI_VERSION)
+    .option('-l, --ledger <dir>', 'ledger folder', env.BRAIN_LEDGER ?? 'ledger')
+    .addOption(new Option('--today <date>', 'override today (YYYY-MM-DD)').hideHelp())
+    .showHelpAfterError()
+    .exitOverride()
+    .configureOutput({ writeOut: out, writeErr: err });
+
+  const globals = (): { root: string; options: OperationOptions } => {
+    const opts = program.opts<GlobalOptions>();
+    const today = opts.today ?? env.BRAIN_TODAY;
+    if (today !== undefined && !isIsoDate(today)) {
+      throw new UsageError(`--today must be YYYY-MM-DD, got "${today}"`);
+    }
+    return { root: resolve(cwd, opts.ledger), options: today ? { today } : {} };
+  };
+
+  /** The ledger path as the user gave it, so output does not leak absolute local paths. */
+  const label = (): string => program.opts<GlobalOptions>().ledger;
+
+  const report = (result: WriteResult, verb: string, json: boolean | undefined): void => {
+    if (json) {
+      println(
+        JSON.stringify(
+          { id: result.id, file: result.file, linked: result.linked, data: result.data },
+          null,
+          2,
+        ),
+      );
+    } else {
+      println(`${verb} ${result.id} (${result.file}): status ${result.data.status}`);
+      if (result.linked) println(`Linked ${result.linked} to ${result.id}`);
+    }
+  };
+
+  program
+    .command('init')
+    .description('create the ledger folders and config.yaml')
+    .requiredOption('--owner <handle>', 'first owner handle')
+    .option('--wip-cap <n>', 'WIP cap for the first owner', '3')
+    .action(async (opts: { owner: string; wipCap: string }) => {
+      const { root } = globals();
+      const cap = Number(opts.wipCap);
+      if (!Number.isInteger(cap) || cap < 0)
+        throw new UsageError('--wip-cap must be a whole number');
+      const { created } = await initLedger(root, [{ handle: opts.owner, wip_cap: cap }]);
+      println(
+        created.length > 0
+          ? `Initialized ledger at ${label()}: ${created.join(', ')}`
+          : `Ledger at ${label()} already exists; nothing changed`,
+      );
+    });
+
+  program
+    .command('new')
+    .description(`create a record (${RECORD_TYPES.join(', ')})`)
+    .argument('<type>', 'record type')
+    .requiredOption('--title <text>', 'title')
+    .requiredOption('--owner <handle>', 'owner handle')
+    .option('--status <status>', 'status (defaults to the first status for the type)')
+    .option('--set <key=value>', 'any other field; repeat as needed', collect, [])
+    .option('--body <markdown>', 'Markdown body')
+    .option('--json', 'print the record as JSON')
+    .action(
+      async (
+        type: string,
+        opts: {
+          title: string;
+          owner: string;
+          status?: string;
+          set: string[];
+          body?: string;
+          json?: boolean;
+        },
+      ) => {
+        if (!isRecordType(type)) {
+          throw new UsageError(`unknown type "${type}"; use one of ${RECORD_TYPES.join(', ')}`);
+        }
+        const { root, options } = globals();
+        const fields: Record<string, unknown> = {
+          ...parseAssignments(opts.set),
+          title: opts.title,
+          owner: opts.owner,
+        };
+        if (opts.status !== undefined) fields.status = opts.status;
+        const result = await createRecord(
+          root,
+          { type, fields, ...(opts.body !== undefined ? { body: opts.body } : {}) },
+          options,
+        );
+        report(result, 'Created', opts.json);
+      },
+    );
+
+  program
+    .command('list')
+    .description('list records')
+    .option('--type <type>', 'only this record type')
+    .option('--status <status>', 'only this status')
+    .option('--owner <handle>', 'only this owner')
+    .option('--text <text>', 'only records containing this text')
+    .option('--json', 'print JSON')
+    .action(
+      async (opts: {
+        type?: string;
+        status?: string;
+        owner?: string;
+        text?: string;
+        json?: boolean;
+      }) => {
+        if (opts.type !== undefined && !isRecordType(opts.type)) {
+          throw new UsageError(`unknown type "${opts.type}"`);
+        }
+        const { root } = globals();
+        const ledger = await loadLedger(root);
+        const records = queryRecords(ledger, {
+          ...(opts.type !== undefined && isRecordType(opts.type) ? { type: opts.type } : {}),
+          ...(opts.status !== undefined ? { status: opts.status } : {}),
+          ...(opts.owner !== undefined ? { owner: opts.owner } : {}),
+          ...(opts.text !== undefined ? { text: opts.text } : {}),
+        });
+        if (opts.json) {
+          println(
+            JSON.stringify(
+              records.map((r) => ({ id: r.id, file: r.file, data: r.data })),
+              null,
+              2,
+            ),
+          );
+          return;
+        }
+        if (records.length === 0) {
+          println('No records match.');
+          return;
+        }
+        for (const record of records) println(describe(record));
+      },
+    );
+
+  program
+    .command('next')
+    .description('start a ready work item: the one named, or the next by due date')
+    .argument('[id]', 'work item id')
+    .option('--owner <handle>', 'only pick work owned by this handle')
+    .option('--json', 'print the started record as JSON')
+    .action(async (id: string | undefined, opts: { owner?: string; json?: boolean }) => {
+      const { root, options } = globals();
+      if (id !== undefined) {
+        report(await activateWorkItem(root, id, options), 'Started', opts.json);
+        return;
+      }
+      const result = await startNext(root, {
+        ...options,
+        ...(opts.owner !== undefined ? { owner: opts.owner } : {}),
+      });
+      for (const refusal of result.refused) {
+        err(`Skipped ${refusal.id}: ${refusal.error.message}\n`);
+      }
+      if (!result.started) {
+        throw new GateError(
+          result.refused.length > 0
+            ? 'no ready work item passed the gates'
+            : 'no ready work item to start',
+        );
+      }
+      report(result.started, 'Started', opts.json);
+    });
+
+  program
+    .command('close')
+    .description('close an active work item or goal (status done)')
+    .argument('<id>', 'record id')
+    .option('--json', 'print the record as JSON')
+    .action(async (id: string, opts: { json?: boolean }) => {
+      const { root, options } = globals();
+      report(await closeRecord(root, id, options), 'Closed', opts.json);
+    });
+
+  program
+    .command('stop')
+    .description('stop a work item or goal on purpose; stopping counts as progress')
+    .argument('<id>', 'record id')
+    .requiredOption('--reason <text>', 'why it stopped (appended to the record body)')
+    .option('--json', 'print the record as JSON')
+    .action(async (id: string, opts: { reason: string; json?: boolean }) => {
+      const { root, options } = globals();
+      report(await stopRecord(root, id, opts.reason, options), 'Stopped', opts.json);
+    });
+
+  program
+    .command('check')
+    .description('validate every record and run the gates; exits 1 on any problem')
+    .option('--json', 'print issues as JSON')
+    .action(async (opts: { json?: boolean }) => {
+      const { root } = globals();
+      const ledger = await loadLedger(root);
+      const issues = checkLedger(ledger);
+      if (opts.json) {
+        println(
+          JSON.stringify(
+            { ok: issues.length === 0, records: ledger.records.length, issues },
+            null,
+            2,
+          ),
+        );
+      } else if (issues.length === 0) {
+        println(
+          `OK: ${String(ledger.records.length)} records in ${label()} pass schema, links and gates G1 to G3.`,
+        );
+      } else {
+        for (const issue of issues) err(`${formatIssue(issue)}\n`);
+        err(`${String(issues.length)} problem(s) in ${label()}\n`);
+      }
+      if (issues.length > 0) throw new CheckFailed();
+    });
+
+  return program;
+}
+
+class CheckFailed extends Error {
+  override name = 'CheckFailed';
+}
+
+/** Run the CLI and return an exit code instead of exiting the process. */
+export async function run(argv: readonly string[], context: RunContext = {}): Promise<number> {
+  const err = context.stderr ?? ((text: string) => process.stderr.write(text));
+  const program = createProgram(context);
+  try {
+    await program.parseAsync([...argv], { from: 'user' });
+    return EXIT.ok;
+  } catch (error) {
+    if (error instanceof CommanderError) {
+      if (error.code === 'commander.helpDisplayed' || error.code === 'commander.version') {
+        return EXIT.ok;
+      }
+      return error.exitCode === 0 ? EXIT.ok : EXIT.usage;
+    }
+    if (error instanceof CheckFailed) return EXIT.refused;
+    if (error instanceof GateError) {
+      err(`Refused: ${error.message}\n`);
+      return EXIT.refused;
+    }
+    if (error instanceof UsageError) {
+      err(`Error: ${error.message}\n`);
+      return EXIT.usage;
+    }
+    throw error;
+  }
+}

@@ -1,0 +1,12 @@
+# Ledger configuration for this project's own ledger.
+# Every record owner must be listed here (gate G1). wip_cap is the most
+# work items an owner may have active at once (gate G3).
+owners:
+  - handle: grahamPatico
+    wip_cap: 3
+  # Placeholder checker. The project has one maintainer, and standard-risk
+  # work needs a checker who is not the owner. Items name tbd-checker until a
+  # second maintainer joins; tbd-checker owns no work, so its cap is 0.
+  - handle: tbd-checker
+    wip_cap: 0
+default_wip_cap: 3

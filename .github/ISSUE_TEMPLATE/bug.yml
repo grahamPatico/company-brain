@@ -1,0 +1,60 @@
+name: Bug report
+description: Something in the CLI, the MCP server or the ledger library does not work as documented.
+title: 'bug: '
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Please remove anything private from logs and ledger records before pasting them here.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - cli
+        - mcp
+        - ledger
+        - docs
+        - other
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you ran and what you saw. Include the full command and its output.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: The smallest ledger and commands that show the problem.
+      placeholder: |
+        1. brain init
+        2. brain new work_item ...
+        3. brain check
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      placeholder: '0.1.0 or a commit sha'
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      placeholder: 'Node 22.x, pnpm 10.x, macOS / Linux / Windows'
+    validations:
+      required: true
