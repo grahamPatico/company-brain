@@ -129,7 +129,6 @@ export function slugify(text) {
   const slug = text
     .toLowerCase()
     .replace(/`/g, '')
-    .replace(/<[^>]*>/g, '')
     .replace(/&[a-z#0-9]+;/g, '')
     .replace(/[^a-z0-9\s-]/g, '')
     .trim()

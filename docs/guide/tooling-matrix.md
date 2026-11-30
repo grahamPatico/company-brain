@@ -55,7 +55,7 @@ AI tooling changes monthly. This is the one page that must change when it does. 
 
 ## What the matrix shows today
 
-- **The server is one protocol revision behind.** The pinned SDK speaks MCP versions up to 2025-11-25, and the current revision is 2026-07-28 (FACT-0015, FACT-0016). The server uses stdio, which is not deprecated. Moving to an SDK that speaks 2026-07-28 is not planned in any work item yet.
+- **The server is one protocol revision behind.** The pinned SDK speaks MCP versions up to 2025-11-25, and the current revision is 2026-07-28 (FACT-0015, FACT-0016). The server uses stdio, which is not deprecated. On 2026-11-30, 1.32.2 was also the newest SDK release on npm, so there is nothing to move to yet. The monthly routine WI-0022 checks for a newer release each month.
 - **Subagents can nest, to a limit.** A subagent can start its own subagents up to three layers by default (FACT-0012). The plugin's prompts still run the loop from the main session, where starting a worker and a verifier always works. See [The Claude Code plugin](claude-code-plugin.md).
 - **No row is a dependency on a paid service.** company-brain stores no key and calls no model. OpenRouter is documented as one option a person may use with their own key.
 

@@ -3,7 +3,8 @@
 //
 // Prints one line per finding and exits 1 on any error.
 // Errors:
-//   - a guide with no front matter, or missing title, summary, last_reviewed or sources
+//   - a guide with no front matter, or missing title, summary, order, last_reviewed,
+//     sources, tooling or status (REQ-182)
 //   - a summary longer than 200 characters, a bad date, a bad order or status
 //   - last_reviewed more than 180 days before today
 //   - an em dash or en dash anywhere in docs/guide
@@ -120,10 +121,22 @@ export function checkGuides({
   for (const g of guides) {
     const d = g.data;
     if (!g.hasFrontMatter) {
-      err(g.file, 1, 'missing front matter (title, summary, last_reviewed, sources)');
+      err(
+        g.file,
+        1,
+        'missing front matter (title, summary, order, last_reviewed, sources, tooling, status)',
+      );
       continue;
     }
-    for (const key of ['title', 'summary', 'last_reviewed', 'sources']) {
+    for (const key of [
+      'title',
+      'summary',
+      'order',
+      'last_reviewed',
+      'sources',
+      'tooling',
+      'status',
+    ]) {
       if (!(key in d) || d[key] === '') err(g.file, 1, `front matter is missing "${key}"`);
     }
     if ('summary' in d && String(d.summary).length > 200) {

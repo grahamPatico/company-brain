@@ -29,7 +29,7 @@ describe('the Claude Code plugin', () => {
     expect(manifest).toMatchObject({ name: 'company-brain', license: 'Apache-2.0' });
     expect(manifest.version).toMatch(/^\d+\.\d+\.\d+$/);
     expect(typeof manifest.description).toBe('string');
-    expect(manifest.repository).toMatch(/github\.com/);
+    expect(manifest.repository).toMatch(/^https:\/\/github\.com\//);
     expect(readdirSync(join(plugin, '.claude-plugin'))).toEqual(['plugin.json']);
     for (const part of ['skills', 'agents', '.mcp.json']) {
       expect(existsSync(join(plugin, part)), part).toBe(true);

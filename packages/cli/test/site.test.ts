@@ -301,6 +301,45 @@ This line has an em dash ${EM_DASH} which the check refuses.
     const strict = node('check-docs.mjs', ['--src', stale, '--today', '2026-11-30', '--strict']);
     expect(strict.status).toBe(1);
   });
+
+  it('REQ-182 check-docs fails a guide missing order, tooling or status', () => {
+    for (const key of ['order', 'tooling', 'status']) {
+      const text = frontMatter('Missing', 1)
+        .split('\n')
+        .filter((l) => !l.startsWith(`${key}:`))
+        .join('\n');
+      const dir = fixture(`missing-${key}`, { 'missing.md': `${text}\n## Text\n\nBody.\n` });
+      const r = node('check-docs.mjs', ['--src', dir, '--today', '2026-11-30']);
+      expect(r.status, key).toBe(1);
+      expect(r.out).toContain(`front matter is missing "${key}"`);
+    }
+  });
+
+  it('REQ-186 check-docs fails a dead relative link', () => {
+    const dir = fixture('dead-link', {
+      'epsilon.md': `${frontMatter('Epsilon', 1)}\n## Links\n\nSee [nowhere](no-such-guide.md).\n`,
+    });
+    const r = node('check-docs.mjs', ['--src', dir, '--today', '2026-11-30']);
+    expect(r.status).toBe(1);
+    expect(r.out).toMatch(/epsilon\.md:\d+:.*no-such-guide\.md/);
+  });
+
+  it('REQ-186 check-docs fails a cites id that is not a FACT, and a tooling guide with no cites', () => {
+    const badCite = fixture('bad-cite', {
+      'zeta.md':
+        frontMatter('Zeta', 1).replace('cites: []', 'cites: [FACT-9999]') + '\n## Z\n\nText.\n',
+    });
+    const r1 = node('check-docs.mjs', ['--src', badCite, '--today', '2026-11-30']);
+    expect(r1.status).toBe(1);
+    expect(r1.out).toContain('FACT-9999');
+    const noCites = fixture('no-cites', {
+      'eta.md':
+        frontMatter('Eta', 1).replace('tooling: false', 'tooling: true') + '\n## E\n\nText.\n',
+    });
+    const r2 = node('check-docs.mjs', ['--src', noCites, '--today', '2026-11-30']);
+    expect(r2.status).toBe(1);
+    expect(r2.out).toMatch(/eta\.md:\d+:.*(cites|sources)/);
+  });
 });
 
 describe('build and release', () => {
