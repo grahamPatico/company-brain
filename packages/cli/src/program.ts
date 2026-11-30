@@ -7,12 +7,14 @@ import {
   createRecord,
   formatIssue,
   GateError,
+  handoffRecords,
   initLedger,
   isIsoDate,
   isRecordType,
   loadLedger,
   queryRecords,
   RECORD_TYPES,
+  repeatReport,
   startNext,
   stopRecord,
   type LedgerRecord,
@@ -298,6 +300,61 @@ export function createProgram(context: RunContext = {}): Command {
     });
 
   program
+    .command('repeats')
+    .description('count misses that repeat an earlier miss, and show the chains; writes nothing')
+    .option('--json', 'print the report as JSON')
+    .action(async (opts: { json?: boolean }) => {
+      const { root } = globals();
+      const report = repeatReport(await loadLedger(root));
+      if (opts.json) {
+        println(JSON.stringify(report, null, 2));
+        return;
+      }
+      const pct = Math.round(report.rate * 1000) / 10;
+      println(
+        `${String(report.misses)} misses, ${String(report.repeats)} repeat an earlier miss (${String(pct)}%).`,
+      );
+      if (report.chains.length === 0) {
+        println('No chains of repeats.');
+        return;
+      }
+      for (const chain of report.chains) {
+        println(
+          `${chain.root}  ${String(chain.length)} times, latest ${chain.latest}  ${
+            chain.rootHasCheck ? 'check in place' : 'no check on the first miss'
+          }  (${chain.ids.join(', ')})`,
+        );
+      }
+    });
+
+  program
+    .command('handoff')
+    .description('move every live record owned or checked by one person to another')
+    .argument('<from>', 'handle of the person leaving or handing over')
+    .requiredOption('--to <handle>', 'handle of the person taking over')
+    .option('--json', 'print the changed ids as JSON')
+    .action(async (from: string, opts: { to: string; json?: boolean }) => {
+      const { root, options } = globals();
+      const results = await handoffRecords(root, from, opts.to, options);
+      if (opts.json) {
+        println(
+          JSON.stringify(
+            results.map((r) => ({ id: r.id, file: r.file })),
+            null,
+            2,
+          ),
+        );
+        return;
+      }
+      if (results.length === 0) {
+        println(`${from} owns or checks no live records; nothing changed.`);
+        return;
+      }
+      println(`Handed ${String(results.length)} live record(s) from ${from} to ${opts.to}:`);
+      for (const r of results) println(`  ${r.id} (${r.file})`);
+    });
+
+  program
     .command('check')
     .description('validate every record and run the gates; exits 1 on any problem')
     .option('--json', 'print issues as JSON')
@@ -315,7 +372,7 @@ export function createProgram(context: RunContext = {}): Command {
         );
       } else if (issues.length === 0) {
         println(
-          `OK: ${String(ledger.records.length)} records in ${label()} pass schema, links and gates G1 to G3.`,
+          `OK: ${String(ledger.records.length)} records in ${label()} pass schema, links and gates G1 to G5.`,
         );
       } else {
         for (const issue of issues) err(`${formatIssue(issue)}\n`);

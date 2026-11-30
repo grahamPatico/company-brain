@@ -37,6 +37,16 @@ export const FACT_STATUSES = ['current', 'retired'] as const;
 export const REVIEW_STATUSES = ['held'] as const;
 export const MISS_STATUSES = ['open', 'closed'] as const;
 
+/** Statuses that end a record's life. Every other status is live and needs a present owner. */
+export const TERMINAL_STATUSES: ReadonlySet<string> = new Set([
+  'done',
+  'stopped',
+  'superseded',
+  'retired',
+  'held',
+  'closed',
+]);
+
 export const WORK_ITEM_KINDS = ['project', 'task', 'ticket', 'inquiry'] as const;
 export const RISK_CLASSES = ['low', 'standard', 'outward'] as const;
 export const EVIDENCE_GRADES = [
@@ -68,6 +78,27 @@ export const handle = z
     error: 'must be a handle (letters, digits and single hyphens)',
   });
 
+/** A role name: lowercase letters, digits and single hyphens. */
+export const ROLE_NAME_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+export const roleName = z.string().regex(ROLE_NAME_RE, {
+  error: 'must be a role name (lowercase letters, digits and single hyphens)',
+});
+
+/** The prefix that marks an owner or checker as a role rather than a person. */
+export const ROLE_PREFIX = 'role:';
+
+/** An owner or checker: a person's handle, or `role:<name>` for a role held by one person. */
+export const ownerRef = z
+  .string()
+  .refine(
+    (value) =>
+      value.startsWith(ROLE_PREFIX)
+        ? ROLE_NAME_RE.test(value.slice(ROLE_PREFIX.length))
+        : handle.safeParse(value).success,
+    { error: 'must be a handle or role:<name>' },
+  );
+
 export function idPattern(prefix: string): RegExp {
   return new RegExp(`^${prefix}-\\d{4,}$`);
 }
@@ -79,7 +110,7 @@ export const nonEmpty = z.string().trim().min(1, { error: 'must not be empty' })
 
 const common = {
   title: nonEmpty,
-  owner: handle,
+  owner: ownerRef,
   created: isoDate,
   updated: isoDate,
 };
@@ -109,7 +140,7 @@ export const workItemSchema = z
     next_action: nonEmpty,
     due: isoDate,
     risk_class: z.enum(RISK_CLASSES),
-    checker: handle,
+    checker: ownerRef,
     goal: idOf('GOAL').optional(),
     parent: idOf('WI').optional(),
     spec: idOf('SPEC').optional(),
@@ -187,6 +218,13 @@ export const missSchema = z.strictObject({
   status: z.enum(MISS_STATUSES),
   what_happened: nonEmpty,
   rule_change: nonEmpty.optional(),
+  repeat_of: idOf('MISS').optional(),
+  check: z
+    .string()
+    .regex(/^(gate|ci|test|form): \S/, {
+      error: 'must be "<kind>: <where>" with kind gate, ci, test or form',
+    })
+    .optional(),
 });
 
 export type Goal = z.infer<typeof goalSchema>;
@@ -304,6 +342,8 @@ export const FIELD_ORDER: readonly string[] = [
   'closed',
   'what_happened',
   'rule_change',
+  'repeat_of',
+  'check',
 ];
 
 export interface FieldIssue {

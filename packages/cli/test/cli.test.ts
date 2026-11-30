@@ -354,3 +354,74 @@ describe('parseAssignments', () => {
     expect(({} as Record<string, unknown>).status).toBeUndefined();
   });
 });
+
+describe('learning loop commands', () => {
+  async function seedMisses(): Promise<void> {
+    await ok('init', '--owner', 'alice');
+    const miss = (id: string, extra = ''): string =>
+      `---\nid: ${id}\ntype: miss\ntitle: "Miss ${id}"\nowner: alice\nstatus: open\ncreated: 2026-11-29\nupdated: 2026-11-29\nwhat_happened: "the forecast drifted"\n${extra}---\n`;
+    await writeFile(join(cwd, 'ledger/misses/MISS-0001.md'), miss('MISS-0001'));
+    await writeFile(
+      join(cwd, 'ledger/misses/MISS-0002.md'),
+      miss('MISS-0002', 'repeat_of: MISS-0001\n'),
+    );
+  }
+
+  it('REQ-052 brain repeats prints the rate and the chains and writes nothing', async () => {
+    await seedMisses();
+    const out = await ok('repeats');
+    expect(out).toContain('2 misses, 1 repeat an earlier miss (50%).');
+    expect(out).toContain('MISS-0001  2 times, latest MISS-0002  no check on the first miss');
+    const json = JSON.parse(await ok('repeats', '--json')) as { repeats: number };
+    expect(json.repeats).toBe(1);
+  });
+
+  it('REQ-051 brain check refuses a closed miss with no check', async () => {
+    await seedMisses();
+    const file = join(cwd, 'ledger/misses/MISS-0001.md');
+    await writeFile(file, (await readFile(file, 'utf8')).replace('status: open', 'status: closed'));
+    const result = await brain('check');
+    expect(result.code).toBe(EXIT.refused);
+    expect(result.stderr).toContain('[G4 fix in place] MISS-0001');
+  });
+
+  it('REQ-056 brain handoff moves live records and brain check passes after', async () => {
+    await ok('init', '--owner', 'alice');
+    await writeFile(
+      join(cwd, 'ledger/config.yaml'),
+      'owners:\n  - handle: alice\n    wip_cap: 3\n  - handle: bob\n    wip_cap: 3\ndefault_wip_cap: 3\n',
+    );
+    await ok(
+      'new',
+      'goal',
+      '--title',
+      'Keep the books',
+      '--owner',
+      'alice',
+      '--set',
+      'metric=closed monthly',
+      '--set',
+      'target_date=2026-12-31',
+      '--set',
+      'review_date=2026-12-15',
+    );
+    // alice leaves: her live goal is now an orphan, and new records for her are refused.
+    await writeFile(
+      join(cwd, 'ledger/config.yaml'),
+      'owners:\n  - handle: alice\n    wip_cap: 3\n    left: 2026-11-20\n  - handle: bob\n    wip_cap: 3\ndefault_wip_cap: 3\n',
+    );
+    const before = await brain('check');
+    expect(before.code).toBe(EXIT.refused);
+    expect(before.stderr).toContain('[G5 no orphans] GOAL-0001');
+    const out = await ok('handoff', 'alice', '--to', 'bob');
+    expect(out).toContain('Handed 1 live record(s) from alice to bob:');
+    expect(await ok('check')).toContain('pass schema, links and gates G1 to G5');
+  });
+
+  it('REQ-056 brain handoff refuses an unknown target', async () => {
+    await ok('init', '--owner', 'alice');
+    const result = await brain('handoff', 'alice', '--to', 'mallory');
+    expect(result.code).toBe(EXIT.refused);
+    expect(result.stderr).toContain('mallory is not listed');
+  });
+});

@@ -1,10 +1,12 @@
-import type { RecordType, WorkItem } from './schemas.js';
+import { ROLE_PREFIX, TERMINAL_STATUSES, type RecordType, type WorkItem } from './schemas.js';
 import { CONFIG_FILE, type Issue, type Ledger, type LedgerRecord } from './store.js';
 
 export const GATE_NAMES = {
   G1: 'one owner',
   G2: 'spec first',
   G3: 'WIP cap',
+  G4: 'fix in place',
+  G5: 'no orphans',
   schema: 'schema',
   link: 'broken link',
   config: 'config',
@@ -12,6 +14,21 @@ export const GATE_NAMES = {
 
 function isWorkItem(record: LedgerRecord): record is LedgerRecord<WorkItem> {
   return record.type === 'work_item';
+}
+
+/**
+ * The person behind an owner or checker: the handle itself, or the holder of a `role:<name>`.
+ * Undefined when the role is not in config.
+ */
+export function resolveOwner(ledger: Ledger, ref: string): string | undefined {
+  if (!ref.startsWith(ROLE_PREFIX)) return ref;
+  const name = ref.slice(ROLE_PREFIX.length);
+  return ledger.config?.roles?.find((r) => r.name === name)?.holder;
+}
+
+/** True when a record's status means it is still live and needs a present owner. */
+export function isLive(record: LedgerRecord): boolean {
+  return !TERMINAL_STATUSES.has(record.data.status);
 }
 
 /** The WIP cap for an owner: their own cap from config, else the default cap. */
@@ -25,32 +42,56 @@ export function checkOneOwner(ledger: Ledger): Issue[] {
   if (!ledger.config) return [];
   const known = new Set(ledger.config.owners.map((o) => o.handle));
   const issues: Issue[] = [];
+  for (const role of ledger.config.roles ?? []) {
+    if (!known.has(role.holder)) {
+      issues.push({
+        gate: 'G1',
+        file: CONFIG_FILE,
+        message: `role ${role.name} is held by ${role.holder}, who is not listed in owners`,
+      });
+    }
+  }
+  const unknown = (ref: string): string | undefined => {
+    if (ref.startsWith(ROLE_PREFIX)) {
+      return resolveOwner(ledger, ref) === undefined
+        ? `${ref} is not a role listed in ${CONFIG_FILE} roles`
+        : undefined;
+    }
+    return known.has(ref) ? undefined : `${ref} is not listed in ${CONFIG_FILE} owners`;
+  };
   for (const record of ledger.records) {
     const { owner } = record.data;
-    if (!known.has(owner)) {
+    const ownerProblem = unknown(owner);
+    if (ownerProblem) {
       issues.push({
         gate: 'G1',
         id: record.id,
         file: record.file,
-        message: `owner ${owner} is not listed in ${CONFIG_FILE} owners`,
+        message: `owner ${ownerProblem}`,
       });
     }
     if (isWorkItem(record)) {
       const { checker, risk_class: riskClass } = record.data;
-      if (!known.has(checker)) {
+      const checkerProblem = unknown(checker);
+      if (checkerProblem) {
         issues.push({
           gate: 'G1',
           id: record.id,
           file: record.file,
-          message: `checker ${checker} is not listed in ${CONFIG_FILE} owners`,
+          message: `checker ${checkerProblem}`,
         });
       }
-      if (riskClass !== 'low' && checker === owner) {
+      const ownerPerson = resolveOwner(ledger, owner);
+      if (
+        riskClass !== 'low' &&
+        ownerPerson !== undefined &&
+        resolveOwner(ledger, checker) === ownerPerson
+      ) {
         issues.push({
           gate: 'G1',
           id: record.id,
           file: record.file,
-          message: `risk_class ${riskClass} needs a checker who is not the owner (${owner})`,
+          message: `risk_class ${riskClass} needs a checker who is not the owner (${ownerPerson})`,
         });
       }
     }
@@ -103,9 +144,10 @@ export function checkWipCap(ledger: Ledger): Issue[] {
   const active = new Map<string, LedgerRecord<WorkItem>[]>();
   for (const record of ledger.records) {
     if (isWorkItem(record) && record.data.status === 'active') {
-      const list = active.get(record.data.owner) ?? [];
+      const person = resolveOwner(ledger, record.data.owner) ?? record.data.owner;
+      const list = active.get(person) ?? [];
       list.push(record);
-      active.set(record.data.owner, list);
+      active.set(person, list);
     }
   }
   const issues: Issue[] = [];
@@ -130,6 +172,7 @@ const LINK_FIELDS: readonly { type: RecordType; field: string; target: RecordTyp
   { type: 'work_item', field: 'spec', target: 'spec' },
   { type: 'spec', field: 'work_item', target: 'work_item' },
   { type: 'decision', field: 'supersedes', target: 'decision' },
+  { type: 'miss', field: 'repeat_of', target: 'miss' },
 ];
 
 /** Every id a record points at must exist and be of the right type. */
@@ -182,7 +225,64 @@ export function checkLinks(ledger: Ledger): Issue[] {
   return issues;
 }
 
-/** Run every check over a loaded ledger: load problems, schema, links and the three gates. */
+/** G4 fix in place: a closed miss names the check that now runs where the mistake happens. */
+export function checkFixInPlace(ledger: Ledger): Issue[] {
+  const issues: Issue[] = [];
+  for (const record of ledger.records) {
+    if (record.data.type !== 'miss' || record.data.status !== 'closed') continue;
+    if (record.data.check === undefined) {
+      issues.push({
+        gate: 'G4',
+        id: record.id,
+        file: record.file,
+        message:
+          'a closed miss must name its check (gate, ci, test or form); a rule_change alone is a note, not a fix',
+      });
+    }
+  }
+  return issues;
+}
+
+/** G5 no orphans: no live record is owned or checked by someone who has left, and no role is held by them. */
+export function checkNoOrphans(ledger: Ledger): Issue[] {
+  if (!ledger.config) return [];
+  const left = new Map(
+    ledger.config.owners.flatMap((o) => (o.left ? [[o.handle, o.left] as const] : [])),
+  );
+  if (left.size === 0) return [];
+  const issues: Issue[] = [];
+  for (const role of ledger.config.roles ?? []) {
+    const date = left.get(role.holder);
+    if (date) {
+      issues.push({
+        gate: 'G5',
+        file: CONFIG_FILE,
+        message: `role ${role.name} is held by ${role.holder}, who left on ${date}; give the role a new holder`,
+      });
+    }
+  }
+  for (const record of ledger.records) {
+    if (!isLive(record)) continue;
+    const refs: [string, string][] = [['owner', record.data.owner]];
+    if (isWorkItem(record)) refs.push(['checker', record.data.checker]);
+    for (const [field, ref] of refs) {
+      // A role whose holder left is reported once, on config, above.
+      if (ref.startsWith(ROLE_PREFIX)) continue;
+      const date = left.get(ref);
+      if (date) {
+        issues.push({
+          gate: 'G5',
+          id: record.id,
+          file: record.file,
+          message: `${field} ${ref} left on ${date} and this ${record.type} is ${record.data.status}; run "brain handoff ${ref} --to <handle>"`,
+        });
+      }
+    }
+  }
+  return issues;
+}
+
+/** Run every check over a loaded ledger: load problems, schema, links and gates G1 to G5. */
 export function checkLedger(ledger: Ledger): Issue[] {
   return [
     ...ledger.loadIssues,
@@ -190,6 +290,8 @@ export function checkLedger(ledger: Ledger): Issue[] {
     ...checkOneOwner(ledger),
     ...checkSpecFirst(ledger),
     ...checkWipCap(ledger),
+    ...checkFixInPlace(ledger),
+    ...checkNoOrphans(ledger),
   ];
 }
 
