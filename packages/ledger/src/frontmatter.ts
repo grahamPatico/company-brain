@@ -66,7 +66,7 @@ export function orderFields(data: Record<string, unknown>): Record<string, unkno
 /** Render front matter and body back into a record file. */
 export function stringifyRecord(data: Record<string, unknown>, body: string): string {
   const yaml = stringify(orderFields(data), { lineWidth: 0 });
-  const trimmedBody = body.replace(/\s+$/, '');
+  const trimmedBody = body.trimEnd();
   return trimmedBody.length > 0
     ? `${FENCE}\n${yaml}${FENCE}\n\n${trimmedBody}\n`
     : `${FENCE}\n${yaml}${FENCE}\n`;
