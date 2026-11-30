@@ -162,6 +162,30 @@ describe('the supplier lead time case', () => {
     );
   });
 
+  it('REQ-065 timeline shows the title a fact was created with, not its current title', async () => {
+    await seed();
+    await changeFact(
+      ledger.root,
+      'FACT-0001',
+      { title: 'Supplier lead time for the main board is 8 weeks', reason: 'first notice' },
+      { today: '2026-11-26' },
+    );
+    await changeFact(
+      ledger.root,
+      'FACT-0001',
+      { title: 'Supplier lead time for the main board is 10 weeks', reason: 'second notice' },
+      { today: '2026-11-28' },
+    );
+    const events = timeline(await loadLedger(ledger.root), { id: 'FACT-0001' }).map(
+      (e) => `${e.kind}: ${e.text}`,
+    );
+    expect(events).toEqual([
+      'created: Supplier lead time for the main board is 3 weeks',
+      'changed: now: Supplier lead time for the main board is 8 weeks',
+      'changed: now: Supplier lead time for the main board is 10 weeks',
+    ]);
+  });
+
   it('REQ-062 refuses a change with no reason, and a change to a retired fact', async () => {
     await seed();
     await expect(changeFact(ledger.root, 'FACT-0001', { title: 'x', reason: ' ' })).rejects.toThrow(

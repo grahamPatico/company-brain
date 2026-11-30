@@ -192,6 +192,15 @@ export interface TimelineEvent {
 const SECTION_RE =
   /^## (Changed|Verified|Stopped|Handed off) (\d{4}-\d{2}-\d{2})[ \t]*\n\n?([^\n]*)/gm;
 
+/**
+ * The title a record had when it was created. `brain change` appends sections in order, so the
+ * first "Changed" section's "Was:" line holds the original claim; with none, the title never changed.
+ */
+function titleAtCreation(r: Ledger['records'][number]): string {
+  const first = /^## Changed \d{4}-\d{2}-\d{2}[ \t]*\n[\s\S]*?^Was: (.*)$/m.exec(r.body);
+  return first?.[1]?.trim() ?? r.data.title;
+}
+
 /** Dated events from the ledger, oldest first: what changed, when, and on which record. */
 export function timeline(
   ledger: Ledger,
@@ -200,7 +209,7 @@ export function timeline(
   const events: TimelineEvent[] = [];
   for (const r of ledger.records) {
     if (filter.id !== undefined && r.id !== filter.id) continue;
-    events.push({ date: r.data.created, id: r.id, kind: 'created', text: r.data.title });
+    events.push({ date: r.data.created, id: r.id, kind: 'created', text: titleAtCreation(r) });
     for (const m of r.body.matchAll(SECTION_RE)) {
       const kind = (m[1] ?? '').toLowerCase() as TimelineEvent['kind'];
       const date = m[2] ?? '';
