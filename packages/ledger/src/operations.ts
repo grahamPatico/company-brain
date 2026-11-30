@@ -1,6 +1,6 @@
 import { join, posix } from 'node:path';
 import { stringifyRecord } from './frontmatter.js';
-import { checkLedger, formatIssue, newIssues, resolveOwner, wipCapFor } from './gates.js';
+import { checkLedger, formatIssue, isLive, newIssues, resolveOwner, wipCapFor } from './gates.js';
 import { nextId, parseId } from './ids.js';
 import {
   isRecordType,
@@ -10,6 +10,7 @@ import {
   type RecordType,
   type WorkItem,
 } from './schemas.js';
+import { closeBlocker, isProject, isStep, stepsOf } from './steps.js';
 import {
   allIds,
   findRecord,
@@ -330,6 +331,22 @@ export async function closeRecord(
       `${id} is ${record.data.status}; only an active ${record.type} can be closed`,
     );
   }
+  // Proof before done (REQ-164): a step closes only on a passing Verification, a project only
+  // when none of its steps is live.
+  if (isStep(ledger, record)) {
+    const blocker = closeBlocker(record);
+    if (blocker !== undefined) throw new GateError(`refused to close step ${id}: ${blocker}`);
+  }
+  if (isProject(record)) {
+    const live = stepsOf(ledger, id).filter((step) => isLive(step));
+    if (live.length > 0) {
+      throw new GateError(
+        `refused to close project ${id}: ${String(live.length)} step(s) are still live: ${live
+          .map((step) => `${step.id} (${step.data.status})`)
+          .join(', ')}`,
+      );
+    }
+  }
   return applyStatus(root, ledger, record, 'done', record.body, options);
 }
 
@@ -377,6 +394,20 @@ export interface ProposeResult {
   path: string;
   kind: 'new_record' | 'new_record_proposal' | 'change_proposal';
   status: string;
+  /** Warnings written into the proposal file for its reviewer (REQ-165). */
+  flags?: string[];
+}
+
+/** The mark a proposal carries when it edits the done test of a step already under way. */
+export const DONE_TEST_FLAG = 'changes the done test of a started step';
+
+const STARTED_STEP_STATUSES = new Set(['active', 'blocked', 'done']);
+
+/** Put reviewer warnings at the top of a proposal file as YAML comments, which leave data alone. */
+function flagProposal(text: string, flags: readonly string[]): string {
+  if (flags.length === 0) return text;
+  const lines = flags.map((flag) => `# WARNING: ${flag}`).join('\n');
+  return text.replace(/^---\n/, `---\n${lines}\n`);
 }
 
 const IMMUTABLE = ['id', 'type', 'created', 'updated'] as const;
@@ -461,7 +492,27 @@ async function proposeOnce(
     if (value === null || value === undefined) Reflect.deleteProperty(merged, key);
   }
   const data = validateOrThrow(merged, `proposal for ${id}`);
+  const flags: string[] = [];
+  if (
+    record.data.type === 'work_item' &&
+    data.type === 'work_item' &&
+    isStep(ledger, record) &&
+    STARTED_STEP_STATUSES.has(record.data.status) &&
+    data.done_test !== record.data.done_test
+  ) {
+    flags.push(
+      `${DONE_TEST_FLAG} (${id} is ${record.data.status}; it was: ${JSON.stringify(record.data.done_test ?? '')})`,
+    );
+  }
   const file = await nextProposalFile(root, id);
-  await saveFile(root, file, stringifyRecord({ ...data }, input.body ?? record.body), 'create');
-  return { id, file, path: join(root, file), kind: 'change_proposal', status: data.status };
+  const text = flagProposal(stringifyRecord({ ...data }, input.body ?? record.body), flags);
+  await saveFile(root, file, text, 'create');
+  return {
+    id,
+    file,
+    path: join(root, file),
+    kind: 'change_proposal',
+    status: data.status,
+    ...(flags.length > 0 ? { flags } : {}),
+  };
 }

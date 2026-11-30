@@ -1,6 +1,6 @@
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { startWorkspace } from '@company-brain/app';
 import {
   activateWorkItem,
@@ -8,6 +8,13 @@ import {
   captureItem,
   completeRoutine,
   contextBrief,
+  createStep,
+  formatProgress,
+  parseStepReport,
+  projectProgress,
+  reportStep,
+  taskBrief,
+  verifyStep,
   planItem,
   triageItem,
   type AgendaItem,
@@ -734,6 +741,134 @@ export function createProgram(context: RunContext = {}): Command {
         println(`Wrote the brief to ${opts.out}`);
       } else out(brief);
     });
+
+  const minutes = (raw: string, name: string): number => {
+    const n = Number(raw);
+    if (!Number.isInteger(n) || n <= 0) throw new UsageError(`${name} must be a whole number`);
+    return n;
+  };
+
+  program
+    .command('step')
+    .description('propose a step under a project: one outcome, a done test and a small estimate')
+    .argument('<project-id>', 'the project work item')
+    .argument('<title>', 'the one outcome of this step')
+    .requiredOption('--done-test <text>', 'a command to run or an outcome to observe')
+    .requiredOption('--estimate <minutes>', 'estimate in minutes, inside the step size limit')
+    .option('--step <n>', 'step number (default: the next free one)')
+    .option('--owner <handle>', "owner (default: the project's owner)")
+    .option('--due <date>', "due date (default: the project's due date)")
+    .option('--json', 'print the record as JSON')
+    .action(
+      async (
+        projectId: string,
+        title: string,
+        opts: {
+          doneTest: string;
+          estimate: string;
+          step?: string;
+          owner?: string;
+          due?: string;
+          json?: boolean;
+        },
+      ) => {
+        const { root, options } = globals();
+        const due = dateArg(opts.due, '--due');
+        const result = await createStep(
+          root,
+          projectId,
+          {
+            title,
+            doneTest: opts.doneTest,
+            estimateMinutes: minutes(opts.estimate, '--estimate'),
+            ...(opts.step !== undefined ? { step: minutes(opts.step, '--step') } : {}),
+            ...(opts.owner !== undefined ? { owner: opts.owner } : {}),
+            ...(due !== undefined ? { due } : {}),
+          },
+          options,
+        );
+        report(result, 'Proposed step', opts.json);
+      },
+    );
+
+  program
+    .command('brief')
+    .description('print the brief for one work item: the whole handoff to a fresh worker')
+    .argument('<id>', 'work item id')
+    .option('--out <file>', 'write it to a file instead')
+    .action(async (id: string, opts: { out?: string }) => {
+      const { root, options } = globals();
+      const brief = taskBrief(await loadLedger(root), id, options.today ?? todayIso());
+      if (opts.out !== undefined) {
+        await writeFile(resolve(cwd, opts.out), brief, 'utf8');
+        println(`Wrote the brief for ${id} to ${opts.out}`);
+      } else out(brief);
+    });
+
+  program
+    .command('project')
+    .description(
+      'show a project: steps done, next ready, waiting on verification, sent back, blocked',
+    )
+    .argument('<id>', 'project work item id')
+    .option('--json', 'print JSON')
+    .action(async (id: string, opts: { json?: boolean }) => {
+      const { root } = globals();
+      const progress = projectProgress(await loadLedger(root), id);
+      if (opts.json) println(JSON.stringify(progress, null, 2));
+      else out(formatProgress(progress));
+    });
+
+  program
+    .command('step-report')
+    .description('append a Step report to a step; it never changes status or the done test')
+    .argument('<id>', 'step id')
+    .requiredOption(
+      '--file <path>',
+      'Markdown with What changed, Evidence, Done test result and Left over',
+    )
+    .option('--json', 'print the record as JSON')
+    .action(async (id: string, opts: { file: string; json?: boolean }) => {
+      const { root, options } = globals();
+      let text: string;
+      try {
+        text = await readFile(resolve(cwd, opts.file), 'utf8');
+      } catch {
+        throw new UsageError(`cannot read ${opts.file}`);
+      }
+      const result = await reportStep(root, id, parseStepReport(text), options);
+      if (opts.json) report(result, 'Reported', true);
+      else
+        println(`Added a Step report to ${result.id} (${result.file}); a verifier checks it next.`);
+    });
+
+  program
+    .command('step-verify')
+    .description('append a Verification (pass or fail) to a step; it never changes status')
+    .argument('<id>', 'step id')
+    .requiredOption('--verdict <verdict>', 'pass or fail')
+    .requiredOption('--by <label>', 'who or what verified it')
+    .option('--note <text>', 'the evidence: what was run or inspected and what it showed')
+    .option('--json', 'print the record as JSON')
+    .action(
+      async (id: string, opts: { verdict: string; by: string; note?: string; json?: boolean }) => {
+        if (opts.verdict !== 'pass' && opts.verdict !== 'fail') {
+          throw new UsageError('--verdict must be pass or fail');
+        }
+        const { root, options } = globals();
+        const evidence = opts.note ?? 'Ran the done test as written.';
+        const result = await verifyStep(root, id, opts.verdict, opts.by, evidence, options);
+        if (opts.json) report(result, 'Verified', true);
+        else
+          println(
+            `Added a Verification (${opts.verdict}) to ${result.id} (${result.file}); ${
+              opts.verdict === 'pass'
+                ? 'a person reads it and closes the step.'
+                : 'the step goes back to a worker.'
+            }`,
+          );
+      },
+    );
 
   program
     .command('app')

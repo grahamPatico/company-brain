@@ -5,6 +5,7 @@ import {
   type Surface,
   type WorkItem,
 } from './schemas.js';
+import { checkSteps } from './steps.js';
 import { CONFIG_FILE, type Issue, type Ledger, type LedgerRecord } from './store.js';
 
 export const GATE_NAMES = {
@@ -17,6 +18,7 @@ export const GATE_NAMES = {
   schema: 'schema',
   link: 'broken link',
   config: 'config',
+  step: 'project step',
 } as const;
 
 function isWorkItem(record: LedgerRecord): record is LedgerRecord<WorkItem> {
@@ -363,7 +365,7 @@ export function checkInSync(ledger: Ledger, today?: string): Issue[] {
   return issues;
 }
 
-/** Run every check over a loaded ledger: load problems, schema, links and gates G1 to G6. */
+/** Run every check over a loaded ledger: load problems, schema, links, gates G1 to G6 and step rules. */
 export function checkLedger(ledger: Ledger, today?: string): Issue[] {
   return [
     ...ledger.loadIssues,
@@ -374,6 +376,7 @@ export function checkLedger(ledger: Ledger, today?: string): Issue[] {
     ...checkFixInPlace(ledger),
     ...checkNoOrphans(ledger),
     ...checkInSync(ledger, today),
+    ...checkSteps(ledger),
   ];
 }
 

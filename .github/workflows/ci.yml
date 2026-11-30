@@ -44,3 +44,14 @@ jobs:
         # One script for local runs and CI: build, typecheck, lint (warnings fail),
         # format check, tests, then brain check on ./ledger.
         run: pnpm run ci
+
+      - name: Keep the site as an artifact
+        # pnpm run ci ends with the docs check and build, so site/ now holds the landing page
+        # and the rendered guides (SPEC-0012, REQ-190). One copy is enough: Node 22 only.
+        if: matrix.node == 22
+        uses: actions/upload-artifact@v4
+        with:
+          name: site
+          path: site/
+          if-no-files-found: error
+          retention-days: 14

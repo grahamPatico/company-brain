@@ -34,7 +34,22 @@ export default tseslint.config(
     ...tseslint.configs.disableTypeChecked,
   },
   {
-    files: ['packages/app/public/**/*.js'],
+    // Dependency-free Node scripts (SPEC-0012): linted without type information.
+    files: ['scripts/**/*.mjs'],
+    ...tseslint.configs.disableTypeChecked,
+    languageOptions: {
+      parserOptions: { projectService: false, project: null },
+      globals: Object.fromEntries(
+        ['process', 'console', 'URL', 'Buffer'].map((name) => [name, 'readonly']),
+      ),
+    },
+    rules: {
+      ...tseslint.configs.disableTypeChecked.rules,
+      'no-console': 'off',
+    },
+  },
+  {
+    files: ['packages/app/public/**/*.js', 'site/assets/**/*.js'],
     languageOptions: {
       sourceType: 'script',
       globals: Object.fromEntries(

@@ -1,0 +1,12 @@
+{
+  "name": "company-brain",
+  "version": "0.1.0",
+  "description": "Finish big projects with agents: an orchestrator hands one small step at a time to a fresh worker, a separate verifier checks the done test, and a person closes each step. Plan, progress and proof live in your company-brain ledger.",
+  "author": {
+    "name": "company-brain contributors"
+  },
+  "license": "Apache-2.0",
+  "homepage": "https://github.com/grahamPatico/company-brain",
+  "repository": "https://github.com/grahamPatico/company-brain",
+  "keywords": ["ledger", "orchestrator", "subagents", "verification", "project-steps"]
+}

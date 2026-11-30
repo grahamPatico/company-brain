@@ -53,6 +53,29 @@ A new Claude session, a teammate's chat window or a script should all start from
 
 Agents stay read and propose only: the brief says so, the MCP server has no approve tool, and the workspace changes status only through the gates.
 
+## Finish big projects with agents
+
+Big projects stall when an agent loses the plan or says done too early. The agent kit (SPEC-0011, draft) keeps the plan in the ledger and runs one loop: plan, brief, work, verify, approve, resume. An orchestrator breaks the project into small steps, each with a done test; a fresh worker takes one step at a time; a separate verifier checks it; and a person approves. Agents read and propose; they never approve.
+
+- The guide: [docs/guide/finish-big-projects.md](docs/guide/finish-big-projects.md), and [agents-any-model.md](docs/guide/agents-any-model.md) for models other than Claude.
+- The Claude Code plugin: [plugins/company-brain](plugins/company-brain), with the skills `brain-catch-up`, `brain-plan-project`, `brain-orchestrate` and `brain-propose`, and the subagents orchestrator, researcher, step-worker and verifier.
+
+## Site and guides
+
+The guides live as Markdown in [docs/guide](docs/guide), so they read well here too. Each one carries the date it was last reviewed, its sources and a built, partly built or planned badge. `pnpm site` (or `node scripts/build-docs.mjs`) renders them to `site/docs/` next to the landing page, [site/index.html](site/index.html), using only Node's standard library; open `site/index.html` in a browser to read them. `node scripts/check-docs.mjs` fails on broken front matter, links or dashes, and warns when a guide has not been reviewed for 90 days.
+
+CI builds the site and keeps `site/` as a build artifact. The site is not published until a decision record says where. A workflow that publishes `site/` to GitHub Pages exists, but runs only when a person starts it by hand.
+
+## Plans
+
+| Plan | What it is | State |
+|---|---|---|
+| **Core** | Everything in this repository: the ledger, the gates, the `brain` CLI, the workspace, the MCP server, the agent kit and the guides. Free and open source, Apache-2.0, forever. No seat caps, license keys or phone-home. | Built, in parts (see Status) |
+| **Team** | Hosted: managed sync with your project tool, code host and shared drive, a hosted git remote with backups, hosted routines and agent runs, an audit log | Planned, not built. Pricing set with design partners |
+| **Enterprise** | Team, plus SAML and SCIM, a dedicated region or self-hosted copy, and a support contract | Planned, later. Pricing set with design partners |
+
+The rules between them are in the [open core pledge](docs/open-core.md) (its decision record is proposed, not yet accepted), [SPEC-0013](docs/specs/open-core.md) (draft) and the [open core guide](docs/guide/open-core-and-plans.md). No price is set.
+
 ## Why
 
 Two essays motivate the design: "Motion is not progress" and "Rhythm beats heroics". The short version: AI agents make teams busier, not further. Copies of the same fact drift apart, nobody knows which page is current, projects are started and quietly left undone, and work grows past what was asked. The habits that help (an owner, a written purpose, a cap on work in progress, an exit agreed in advance, a weekly review) are usually kept as conventions, and conventions decay. This project puts those rules in software.
@@ -75,6 +98,9 @@ What exists today:
 | `@company-brain/cli`: the `brain` command (`init`, `new`, `list`, `next`, `close`, `stop`, `check`) | Built, Phase 1 slice |
 | `@company-brain/mcp-server`: `ledger_get`, `ledger_query`, `ledger_propose` (read and propose only) | Built, Phase 1 slice |
 | Workspace (SPEC-0010, draft): `brain app`, Today, Triage, Routines, Board and the rest; `capture`, `triage`, `plan`, `today`, `routine-done`; the context brief and `ledger://context` | Built in a draft pull request, waiting on spec approval |
+| Agent kit (SPEC-0011, draft): the Claude Code plugin in `plugins/company-brain`, its skills and subagents, and the plan, brief, work, verify, approve, resume loop | Built in a draft pull request, waiting on spec approval |
+| Site and guides (SPEC-0012, draft): `site/index.html`, the guides in `docs/guide`, `scripts/build-docs.mjs` and `scripts/check-docs.mjs` | Built in a draft pull request, waiting on spec approval |
+| Open core (SPEC-0013, draft): the plans and the rules between them, written down; the paid plans themselves are not built | Built in a draft pull request, waiting on spec approval |
 | [`examples/demo/ledger`](examples/demo/ledger): a fictional bike-light company to try the workspace on | Built with the workspace |
 | [`./ledger`](ledger): this project's own tracker, checked in CI with `brain check` | In use |
 | Everything in the roadmap marked planned | Not built |

@@ -44,12 +44,15 @@ export const configSchema = z.strictObject({
   default_wip_cap: z.number().int().nonnegative().default(3),
   /** Roles a record may name as `role:<name>`; each is held by one listed owner. */
   roles: z.array(z.strictObject({ name: roleName, holder: handle })).optional(),
+  /** The most minutes one project step may be estimated at before it must be split (SPEC-0011). */
+  step_max_minutes: z.number().int().positive().optional(),
 });
 
 export type LedgerConfig = z.infer<typeof configSchema>;
 
 /** Which rule a problem breaks. G1 to G3 are the Phase 1 gates; G4 and G5 are SPEC-0003; G6 is SPEC-0004. */
-export type IssueGate = 'G1' | 'G2' | 'G3' | 'G4' | 'G5' | 'G6' | 'schema' | 'link' | 'config';
+export type IssueGate =
+  'G1' | 'G2' | 'G3' | 'G4' | 'G5' | 'G6' | 'schema' | 'link' | 'config' | 'step';
 
 export interface Issue {
   gate: IssueGate;

@@ -28,3 +28,6 @@ pnpm-debug.log*
 # Local worktrees and scratch space
 .worktrees/
 .scratch/
+
+# Guides rendered by scripts/build-docs.mjs (SPEC-0012, REQ-190): generated, not committed
+/site/docs/*.html

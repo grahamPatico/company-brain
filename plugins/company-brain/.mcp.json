@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "company-brain": {
+      "type": "stdio",
+      "command": "brain-mcp",
+      "args": ["--ledger", "${BRAIN_LEDGER:-ledger}"]
+    }
+  }
+}

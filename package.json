@@ -21,8 +21,11 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "check:ledger": "node packages/cli/dist/bin.js check --ledger ledger",
+    "docs:build": "node scripts/build-docs.mjs",
+    "docs:check": "node scripts/check-docs.mjs",
+    "site": "node scripts/build-docs.mjs",
     "clean": "tsc -b --clean",
-    "ci": "pnpm build && pnpm typecheck && pnpm lint && pnpm format:check && pnpm test && pnpm check:ledger"
+    "ci": "pnpm build && pnpm typecheck && pnpm lint && pnpm format:check && pnpm test && pnpm check:ledger && pnpm docs:check && pnpm docs:build"
   },
   "devDependencies": {
     "@eslint/js": "9.39.5",
