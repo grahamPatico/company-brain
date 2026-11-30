@@ -4,6 +4,7 @@
 - Owner: grahamPatico
 - Status: draft (the ledger record SPEC-0004 is the authority on status)
 - Updated: 2026-11-30
+- Evidence: [docs/research/change-propagation-sim.md](../research/change-propagation-sim.md) (FACT-0005, graded worked out)
 - Depends on: SPEC-0003 (role owners, G5)
 - Design source: [docs/design/outline.md](../design/outline.md), section 3 (Change Propagator, Doc Renderer) and the rule "one fact in one home"
 
