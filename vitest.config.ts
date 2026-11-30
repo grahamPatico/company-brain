@@ -9,6 +9,7 @@ export default defineConfig({
     // Tests run against TypeScript sources, so `pnpm test` does not need a build first.
     alias: {
       '@company-brain/ledger': src('ledger'),
+      '@company-brain/app': src('app'),
     },
   },
   test: {

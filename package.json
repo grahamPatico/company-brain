@@ -14,7 +14,7 @@
   },
   "scripts": {
     "build": "tsc -b",
-    "typecheck": "tsc -b && tsc -p packages/ledger/test && tsc -p packages/cli/test && tsc -p packages/mcp-server/test",
+    "typecheck": "tsc -b && tsc -p packages/ledger/test && tsc -p packages/cli/test && tsc -p packages/mcp-server/test && tsc -p packages/app/test",
     "lint": "tsc -b && eslint . --max-warnings 0",
     "format": "prettier --write .",
     "format:check": "prettier --check .",

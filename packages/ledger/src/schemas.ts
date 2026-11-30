@@ -25,6 +25,7 @@ export type RecordType = (typeof RECORD_TYPES)[number];
 
 export const GOAL_STATUSES = ['active', 'done', 'stopped'] as const;
 export const WORK_ITEM_STATUSES = [
+  'triage',
   'proposed',
   'ready',
   'active',
@@ -49,7 +50,9 @@ export const TERMINAL_STATUSES: ReadonlySet<string> = new Set([
   'closed',
 ]);
 
-export const WORK_ITEM_KINDS = ['project', 'task', 'ticket', 'inquiry'] as const;
+export const WORK_ITEM_KINDS = ['project', 'task', 'ticket', 'inquiry', 'routine'] as const;
+/** How often a routine repeats (SPEC-0010). */
+export const ROUTINE_EVERY = ['day', 'week', 'month'] as const;
 export const RISK_CLASSES = ['low', 'standard', 'outward'] as const;
 export const EVIDENCE_GRADES = [
   'tested',
@@ -149,8 +152,27 @@ export const workItemSchema = z
     exit: nonEmpty.optional(),
     review_date: isoDate.optional(),
     budget: budgetSchema.optional(),
+    /** The day this item is on its owner's agenda (SPEC-0010). */
+    planned_for: isoDate.optional(),
+    estimate_minutes: z.number().int().positive().optional(),
+    /** When and where it will be done, written as a plan ("after standup, at my desk"). */
+    when: nonEmpty.optional(),
+    /** A triage item stays out of view until this date. */
+    snoozed_until: isoDate.optional(),
+    /** A routine repeats this often; its due date is the next occurrence. */
+    every: z.enum(ROUTINE_EVERY).optional(),
   })
   .superRefine((item, ctx) => {
+    if (item.kind === 'routine' && item.every === undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['every'],
+        message: 'is required when kind is routine',
+      });
+    }
+    if (item.every !== undefined && item.kind !== 'routine') {
+      ctx.addIssue({ code: 'custom', path: ['every'], message: 'is only for kind routine' });
+    }
     if (item.kind === 'project') {
       if (item.exit === undefined) {
         ctx.addIssue({

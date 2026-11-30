@@ -7,3 +7,5 @@ export * from './query.js';
 export * from './operations.js';
 export * from './learning.js';
 export * from './propagation.js';
+export * from './agenda.js';
+export * from './context.js';

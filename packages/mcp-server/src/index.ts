@@ -1,5 +1,6 @@
 export { resolveLedgerRoot } from './args.js';
 export {
+  CONTEXT_URI,
   createServer,
   LIMITS,
   ledgerGet,

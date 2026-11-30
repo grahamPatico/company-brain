@@ -1,0 +1,1478 @@
+// The company-brain workspace. Plain JavaScript, no build step. Every text from the ledger is
+// inserted as text, never as HTML, so a record body cannot add markup or scripts to the page.
+'use strict';
+
+const TOKEN = document.querySelector('meta[name="brain-token"]').getAttribute('content');
+const view = document.getElementById('view');
+const toast = document.getElementById('toast');
+let state = null;
+let person = null;
+try {
+  person = localStorage.getItem('brain-person');
+} catch {
+  person = null;
+}
+
+const STATUS_LABEL = {
+  triage: 'Triage',
+  proposed: 'Idea',
+  ready: 'Ready',
+  active: 'In progress',
+  blocked: 'Blocked',
+  done: 'Done',
+  stopped: 'Stopped',
+  draft: 'Waiting for review',
+  approved: 'Approved',
+  superseded: 'Replaced',
+  accepted: 'Agreed',
+  current: 'Current',
+  retired: 'Retired',
+  open: 'Open',
+  closed: 'Closed',
+  held: 'Held',
+};
+const STATUS_TONE = {
+  triage: 'warn',
+  blocked: 'bad',
+  active: 'info',
+  ready: '',
+  done: 'good',
+  approved: 'good',
+  accepted: 'good',
+  current: 'good',
+  draft: 'warn',
+  open: 'bad',
+};
+const TYPE_LABEL = {
+  goal: 'Goal',
+  work_item: 'Work',
+  spec: 'Plan',
+  decision: 'Decision',
+  fact: 'Fact',
+  review: 'Review',
+  miss: 'Lesson',
+  surface: 'Tracked page',
+};
+const EVERY_LABEL = { day: 'Every day', week: 'Every week', month: 'Every month' };
+
+// ---------- small DOM helpers ----------
+
+function h(tag, attrs, ...children) {
+  const el = document.createElement(tag);
+  for (const [key, value] of Object.entries(attrs || {})) {
+    if (value === undefined || value === null || value === false) continue;
+    if (key === 'class') el.className = value;
+    else if (key === 'text') el.textContent = value;
+    else if (key.startsWith('on')) el.addEventListener(key.slice(2), value);
+    else el.setAttribute(key, value === true ? '' : String(value));
+  }
+  for (const child of children.flat(Infinity)) {
+    if (child === undefined || child === null || child === false) continue;
+    el.append(child instanceof Node ? child : document.createTextNode(String(child)));
+  }
+  return el;
+}
+
+function tag(text, tone) {
+  return h('span', { class: `tag ${tone || ''}` }, text);
+}
+
+function statusTag(status) {
+  return tag(STATUS_LABEL[status] || status, STATUS_TONE[status]);
+}
+
+function link(id, text) {
+  return h('a', { href: `#r/${id}`, class: 'row-title' }, text);
+}
+
+function say(message) {
+  toast.textContent = message;
+  clearTimeout(say.timer);
+  say.timer = setTimeout(() => {
+    toast.textContent = '';
+  }, 5000);
+}
+
+function niceDate(iso) {
+  if (!iso) return '';
+  const d = new Date(`${iso}T00:00:00Z`);
+  return d.toLocaleDateString(undefined, {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    timeZone: 'UTC',
+  });
+}
+
+function daysBetween(a, b) {
+  return Math.round((new Date(`${b}T00:00:00Z`) - new Date(`${a}T00:00:00Z`)) / 86400000);
+}
+
+function addDays(iso, n) {
+  const d = new Date(`${iso}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+function minutes(m) {
+  if (!m) return '';
+  return m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}` : `${m} min`;
+}
+
+function whoName(handle) {
+  if (!handle) return '';
+  if (handle.startsWith('role:')) {
+    const role = state.roles.find((r) => `role:${r.name}` === handle);
+    return role ? `${role.name} (${role.holder})` : handle;
+  }
+  return handle;
+}
+
+function byId(id) {
+  return state.records.find((r) => r.id === id);
+}
+
+// ---------- server calls ----------
+
+async function load() {
+  const qs = person ? `?as=${encodeURIComponent(person)}` : '';
+  const res = await fetch(`/api/state${qs}`);
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'could not load the ledger');
+  state = data;
+  person = data.person;
+  drawChrome();
+}
+
+async function post(path, body) {
+  const res = await fetch(path, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-brain-token': TOKEN },
+    body: JSON.stringify(body || {}),
+  });
+  const data = await res.json().catch(() => ({ error: 'the workspace did not answer' }));
+  if (!res.ok) {
+    const detail = data.issues && data.issues.length ? `: ${data.issues.join('; ')}` : '';
+    throw new Error(`${data.error}${detail}`);
+  }
+  return data;
+}
+
+async function act(path, body, done) {
+  try {
+    const result = await post(path, body);
+    await load();
+    render();
+    say(done || `Saved ${result.id}`);
+    return true;
+  } catch (error) {
+    say(`Not saved. ${error.message}`);
+    return false;
+  }
+}
+
+// ---------- the form dialog ----------
+
+const dialog = document.getElementById('form-dialog');
+const dialogForm = document.getElementById('dialog-form');
+let dialogSubmit = null;
+
+function openForm(title, fields, submitLabel, onSubmit) {
+  document.getElementById('form-title').textContent = title;
+  document.getElementById('form-submit').textContent = submitLabel;
+  document.getElementById('form-error').textContent = '';
+  const box = document.getElementById('form-fields');
+  box.replaceChildren(
+    ...fields.map((f) => {
+      let input;
+      if (f.type === 'select') {
+        input = h(
+          'select',
+          { name: f.name, id: `f-${f.name}` },
+          f.options.map((o) =>
+            h('option', { value: o.value, selected: o.value === f.value }, o.label),
+          ),
+        );
+      } else if (f.type === 'textarea') {
+        input = h(
+          'textarea',
+          { name: f.name, id: `f-${f.name}`, rows: 3, required: f.required },
+          f.value || '',
+        );
+      } else {
+        input = h('input', {
+          name: f.name,
+          id: `f-${f.name}`,
+          type: f.type || 'text',
+          value: f.value ?? '',
+          required: f.required,
+          min: f.min,
+          placeholder: f.placeholder,
+        });
+      }
+      return h('label', { for: `f-${f.name}` }, f.label, input);
+    }),
+  );
+  dialogSubmit = onSubmit;
+  dialog.showModal();
+  const first =
+    box.querySelector('[required]:not(select)') || box.querySelector('input, select, textarea');
+  if (first) first.focus();
+}
+
+dialogForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const values = Object.fromEntries(new FormData(dialogForm).entries());
+  const ok = await dialogSubmit(values);
+  if (ok) dialog.close();
+  else document.getElementById('form-error').textContent = toast.textContent;
+});
+document.getElementById('form-cancel').addEventListener('click', () => dialog.close());
+
+// ---------- actions on a work item ----------
+
+function planForm(item, date) {
+  openForm(
+    `Plan: ${item.title}`,
+    [
+      {
+        name: 'date',
+        label: 'Day',
+        type: 'date',
+        value: date || item.planned_for || state.today,
+        required: true,
+      },
+      {
+        name: 'estimate_minutes',
+        label: 'Estimate in minutes',
+        type: 'number',
+        min: 1,
+        value: item.estimate_minutes || '',
+      },
+      {
+        name: 'when',
+        label: 'When and where (optional), for example "after standup, at my desk"',
+        value: item.when || '',
+      },
+    ],
+    'Plan it',
+    (v) =>
+      act(
+        `/api/plan/${item.id}`,
+        {
+          date: v.date,
+          estimate_minutes: v.estimate_minutes ? Number(v.estimate_minutes) : null,
+          when: v.when || null,
+        },
+        `Planned ${item.id} for ${niceDate(v.date)}`,
+      ),
+  );
+}
+
+function workActions(item) {
+  const buttons = [];
+  const add = (label, handler, primary) =>
+    buttons.push(
+      h(
+        'button',
+        {
+          type: 'button',
+          class: `btn${primary ? ' primary' : ''}`,
+          onclick: handler,
+          'aria-label': `${label}: ${item.title}`,
+        },
+        label,
+      ),
+    );
+  if (item.status === 'triage') {
+    add('Triage', () => (location.hash = '#triage'), true);
+    return h('div', { class: 'actions' }, buttons);
+  }
+  if (item.kind === 'routine') {
+    add(
+      'Mark done',
+      () =>
+        act(
+          `/api/routine-done/${item.id}`,
+          {},
+          `Done for this ${item.every}. Next one is scheduled.`,
+        ),
+      true,
+    );
+  } else if (item.status === 'active') {
+    add('Finish', () => act(`/api/done/${item.id}`, {}, `Finished ${item.id}`), true);
+  } else if (item.status === 'ready') {
+    add('Start', () => act(`/api/start/${item.id}`, {}, `Started ${item.id}`));
+  }
+  if (['ready', 'active', 'proposed', 'blocked'].includes(item.status)) {
+    if (item.planned_for === state.today)
+      add('Unplan', () => act(`/api/plan/${item.id}`, { date: null }, `Took ${item.id} off today`));
+    else add('Plan', () => planForm(item, state.today));
+  }
+  if (['ready', 'active', 'proposed', 'blocked'].includes(item.status) && item.kind !== 'routine') {
+    add('Stop', () =>
+      openForm(
+        `Stop: ${item.title}`,
+        [{ name: 'reason', label: 'Why stop it?', type: 'textarea', required: true }],
+        'Stop it',
+        (v) => act(`/api/stop/${item.id}`, { reason: v.reason }, `Stopped ${item.id}`),
+      ),
+    );
+  }
+  return h('div', { class: 'actions' }, buttons);
+}
+
+function workRow(item, extra) {
+  const full = byId(item.id) || item;
+  const late = full.due && full.due < state.today && !['done', 'stopped'].includes(full.status);
+  return h(
+    'li',
+    { class: 'row-item' },
+    h(
+      'div',
+      { class: 'row-main' },
+      link(full.id, full.title),
+      h(
+        'div',
+        { class: 'row-meta' },
+        h('span', { class: 'id' }, full.id),
+        statusTag(full.status),
+        full.kind === 'routine' ? tag(EVERY_LABEL[full.every] || 'Routine', 'info') : null,
+        late
+          ? tag(`Late, was due ${niceDate(full.due)}`, 'bad')
+          : h('span', {}, `Due ${niceDate(full.due)}`),
+        h('span', {}, `Owner ${whoName(full.owner)}`),
+        full.estimate_minutes ? h('span', {}, minutes(full.estimate_minutes)) : null,
+        full.when ? h('span', {}, `When: ${full.when}`) : null,
+        extra || null,
+      ),
+      full.next_action ? h('span', { class: 'small muted' }, `Next: ${full.next_action}`) : null,
+    ),
+    workActions(full),
+  );
+}
+
+function list(items, empty, extra) {
+  if (!items.length) return h('p', { class: 'empty' }, empty);
+  return h(
+    'ul',
+    { class: 'rows' },
+    items.map((i) => workRow(i, extra && extra(i))),
+  );
+}
+
+function section(title, count, ...content) {
+  return h(
+    'section',
+    { class: 'section' },
+    h('h2', {}, title, count === undefined ? null : h('span', { class: 'count' }, String(count))),
+    ...content,
+  );
+}
+
+// ---------- views ----------
+
+function captureBox(placeholder) {
+  const input = h('input', {
+    id: 'capture',
+    type: 'text',
+    placeholder,
+    'aria-label': 'Capture a new item',
+    autocomplete: 'off',
+  });
+  return h(
+    'form',
+    {
+      class: 'capture',
+      onsubmit: async (e) => {
+        e.preventDefault();
+        const title = input.value.trim();
+        if (!title) return;
+        if (await act('/api/capture', { title, owner: person }, `Added to triage: ${title}`))
+          document.getElementById('capture')?.focus();
+      },
+    },
+    input,
+    h('button', { type: 'submit', class: 'btn primary' }, 'Add to triage'),
+  );
+}
+
+function greeting() {
+  const hour = new Date().getHours();
+  return hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+}
+
+function viewToday() {
+  const a = state.agenda;
+  const pct = Math.min(100, Math.round((a.plannedMinutes / a.dayMinutes) * 100));
+  const fill = h('span', {});
+  fill.style.width = `${pct}%`;
+  const blocks = [];
+  blocks.push(
+    h(
+      'header',
+      { class: 'section' },
+      h('p', { class: 'muted' }, niceDate(state.today)),
+      h('h1', {}, `${greeting()}, ${person}`),
+    ),
+    captureBox('Capture anything: a task, an idea, a request. It goes to triage.'),
+    h(
+      'div',
+      { class: 'capacity' },
+      h(
+        'div',
+        {
+          class: `bar${a.overCapacity ? ' over' : ''}`,
+          role: 'img',
+          'aria-label': `${minutes(a.plannedMinutes) || '0 min'} planned of ${minutes(a.dayMinutes)}`,
+        },
+        fill,
+      ),
+      h(
+        'p',
+        { class: 'small' },
+        `${minutes(a.plannedMinutes) || 'Nothing'} planned of ${minutes(a.dayMinutes)} today. `,
+        a.overCapacity
+          ? h('strong', {}, 'Over capacity: move something to another day.')
+          : 'Give each item an estimate to see if the day fits.',
+      ),
+    ),
+  );
+  if (a.carriedOver.length) {
+    blocks.push(
+      section(
+        'Carried over from earlier days',
+        a.carriedOver.length,
+        h(
+          'p',
+          { class: 'small muted' },
+          'Planned before and not finished. Plan each for today, another day, or stop it.',
+        ),
+        list(a.carriedOver, ''),
+      ),
+    );
+  }
+  blocks.push(
+    section(
+      'Today',
+      a.planned.length,
+      list(a.planned, 'Nothing planned yet. Pick from the lists below with Plan.'),
+    ),
+  );
+  blocks.push(section('Due or late', a.due.length, list(a.due, 'Nothing due today.')));
+  blocks.push(
+    section(
+      'Routines this week',
+      a.routines.length,
+      list(a.routines, 'No routine is due in the next 7 days.'),
+    ),
+  );
+  blocks.push(
+    section(
+      'Triage',
+      a.triage.length,
+      a.triage.length
+        ? h(
+            'p',
+            {},
+            `${a.triage.length} new item${a.triage.length === 1 ? '' : 's'} to sort. `,
+            h('a', { href: '#triage' }, 'Open triage'),
+          )
+        : h('p', { class: 'empty' }, 'Triage is empty.'),
+    ),
+  );
+  return blocks;
+}
+
+function viewTriage() {
+  const items = state.records
+    .filter((r) => r.type === 'work_item' && r.status === 'triage')
+    .sort((x, y) => x.created.localeCompare(y.created));
+  const visible = items.filter((r) => !r.snoozed_until || r.snoozed_until <= state.today);
+  const snoozed = items.filter((r) => r.snoozed_until && r.snoozed_until > state.today);
+  const live = state.records.filter(
+    (r) => r.type === 'work_item' && !['done', 'stopped', 'triage'].includes(r.status),
+  );
+  const row = (item) =>
+    h(
+      'li',
+      { class: 'row-item' },
+      h(
+        'div',
+        { class: 'row-main' },
+        link(item.id, item.title),
+        h(
+          'div',
+          { class: 'row-meta' },
+          h('span', { class: 'id' }, item.id),
+          h('span', {}, `Added ${niceDate(item.created)}`),
+          h('span', {}, `Owner ${whoName(item.owner)}`),
+          item.snoozed_until ? tag(`Snoozed until ${niceDate(item.snoozed_until)}`) : null,
+        ),
+      ),
+      h(
+        'div',
+        { class: 'actions' },
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'btn primary',
+            'aria-label': `Accept: ${item.title}`,
+            onclick: () =>
+              openForm(
+                `Accept: ${item.title}`,
+                [
+                  {
+                    name: 'owner',
+                    label: 'Owner',
+                    type: 'select',
+                    value: item.owner,
+                    options: state.people.map((p) => ({ value: p, label: p })),
+                  },
+                  {
+                    name: 'next_action',
+                    label: 'Next step',
+                    value: '',
+                    placeholder: 'The first concrete thing to do',
+                    required: true,
+                  },
+                  { name: 'due', label: 'Due', type: 'date', value: item.due },
+                  {
+                    name: 'planned_for',
+                    label: 'Plan it for a day (optional)',
+                    type: 'date',
+                    value: '',
+                  },
+                ],
+                'Accept',
+                (v) =>
+                  act(
+                    `/api/triage/${item.id}`,
+                    {
+                      action: 'accept',
+                      owner: v.owner,
+                      next_action: v.next_action,
+                      due: v.due,
+                      planned_for: v.planned_for || undefined,
+                    },
+                    `Accepted ${item.id}`,
+                  ),
+              ),
+          },
+          'Accept',
+        ),
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'btn',
+            'aria-label': `Decline: ${item.title}`,
+            onclick: () =>
+              openForm(
+                `Decline: ${item.title}`,
+                [
+                  {
+                    name: 'reason',
+                    label: 'Reason (the person who asked will see it in the record)',
+                    type: 'textarea',
+                    required: true,
+                  },
+                ],
+                'Decline',
+                (v) =>
+                  act(
+                    `/api/triage/${item.id}`,
+                    { action: 'decline', reason: v.reason },
+                    `Declined ${item.id}`,
+                  ),
+              ),
+          },
+          'Decline',
+        ),
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'btn',
+            'aria-label': `Duplicate: ${item.title}`,
+            disabled: live.length === 0,
+            onclick: () =>
+              openForm(
+                `Duplicate: ${item.title}`,
+                [
+                  {
+                    name: 'of',
+                    label: 'Duplicate of',
+                    type: 'select',
+                    value: live[0]?.id,
+                    options: live.map((r) => ({ value: r.id, label: `${r.id} ${r.title}` })),
+                  },
+                ],
+                'Merge',
+                (v) =>
+                  act(
+                    `/api/triage/${item.id}`,
+                    { action: 'duplicate', of: v.of },
+                    `Merged ${item.id} into ${v.of}`,
+                  ),
+              ),
+          },
+          'Duplicate',
+        ),
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'btn',
+            'aria-label': `Snooze: ${item.title}`,
+            onclick: () =>
+              openForm(
+                `Snooze: ${item.title}`,
+                [
+                  {
+                    name: 'until',
+                    label: 'Hide until',
+                    type: 'date',
+                    value: addDays(state.today, 3),
+                    min: addDays(state.today, 1),
+                    required: true,
+                  },
+                ],
+                'Snooze',
+                (v) =>
+                  act(
+                    `/api/triage/${item.id}`,
+                    { action: 'snooze', until: v.until },
+                    `Snoozed ${item.id}`,
+                  ),
+              ),
+          },
+          'Snooze',
+        ),
+      ),
+    );
+  return [
+    h(
+      'header',
+      { class: 'section' },
+      h('h1', {}, 'Triage'),
+      h(
+        'p',
+        { class: 'muted' },
+        'New items land here. Empty it once a day: accept with an owner and a next step, decline with a reason, merge a duplicate, or snooze it.',
+      ),
+    ),
+    captureBox('Capture a new item'),
+    section(
+      'To sort',
+      visible.length,
+      visible.length
+        ? h('ul', { class: 'rows' }, visible.map(row))
+        : h('p', { class: 'empty' }, 'Triage is empty. Nice.'),
+    ),
+    snoozed.length
+      ? section('Snoozed', snoozed.length, h('ul', { class: 'rows' }, snoozed.map(row)))
+      : null,
+  ];
+}
+
+function viewMine() {
+  const mine = state.records.filter(
+    (r) =>
+      r.type === 'work_item' &&
+      r.person === person &&
+      !['done', 'stopped', 'triage'].includes(r.status),
+  );
+  const groups = ['active', 'blocked', 'ready', 'proposed'];
+  return [
+    h(
+      'header',
+      { class: 'section' },
+      h('h1', {}, 'My work'),
+      h(
+        'p',
+        { class: 'muted' },
+        `Everything ${person} owns that is still open, including routines and work owned through a role.`,
+      ),
+    ),
+    ...groups.map((g) => {
+      const items = mine.filter((r) => r.status === g).sort((x, y) => x.due.localeCompare(y.due));
+      return section(
+        STATUS_LABEL[g],
+        items.length,
+        list(items, `Nothing ${STATUS_LABEL[g].toLowerCase()}.`),
+      );
+    }),
+  ];
+}
+
+let boardOwner = 'all';
+function viewBoard() {
+  const cols = ['triage', 'proposed', 'ready', 'active', 'blocked'];
+  const items = state.records.filter(
+    (r) => r.type === 'work_item' && (boardOwner === 'all' || r.person === boardOwner),
+  );
+  return [
+    h(
+      'header',
+      { class: 'section' },
+      h('h1', {}, 'Board'),
+      h('p', { class: 'muted' }, 'Open work by state. Every card names its owner.'),
+    ),
+    h(
+      'div',
+      { class: 'filters', role: 'group', 'aria-label': 'Filter by owner' },
+      ['all', ...state.people].map((p) =>
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'btn',
+            'aria-pressed': String(boardOwner === p),
+            onclick: () => {
+              boardOwner = p;
+              render();
+            },
+          },
+          p === 'all' ? 'Everyone' : p,
+        ),
+      ),
+    ),
+    h(
+      'div',
+      { class: 'board' },
+      cols.map((c) => {
+        const inCol = items
+          .filter((r) => r.status === c)
+          .sort((x, y) => x.due.localeCompare(y.due));
+        return h(
+          'section',
+          { class: 'column', 'aria-label': STATUS_LABEL[c] },
+          h('h2', {}, STATUS_LABEL[c], h('span', { class: 'count' }, String(inCol.length))),
+          inCol.length
+            ? h(
+                'ul',
+                {},
+                inCol.map((r) =>
+                  h(
+                    'li',
+                    { class: 'card' },
+                    h('a', { href: `#r/${r.id}` }, r.title),
+                    h(
+                      'div',
+                      { class: 'row-meta' },
+                      h('span', { class: 'id' }, r.id),
+                      r.kind === 'routine' ? tag(EVERY_LABEL[r.every], 'info') : null,
+                      r.due < state.today ? tag('Late', 'bad') : h('span', {}, niceDate(r.due)),
+                    ),
+                    h('span', { class: 'small muted' }, whoName(r.owner)),
+                  ),
+                ),
+              )
+            : h('p', { class: 'small muted' }, 'Empty'),
+        );
+      }),
+    ),
+  ];
+}
+
+function lastDone(id) {
+  const event = state.timeline.find((e) => e.id === id && e.kind === 'done');
+  return event ? event.date : null;
+}
+
+function viewRoutines() {
+  const routines = state.records
+    .filter(
+      (r) =>
+        r.type === 'work_item' && r.kind === 'routine' && !['done', 'stopped'].includes(r.status),
+    )
+    .sort((x, y) => x.due.localeCompare(y.due));
+  return [
+    h(
+      'header',
+      { class: 'section' },
+      h('h1', {}, 'Routines'),
+      h(
+        'p',
+        { class: 'muted' },
+        'Recurring work with one owner each, such as the weekly blog. Mark done moves it to the next date.',
+      ),
+    ),
+    routines.length
+      ? h(
+          'div',
+          { class: 'table-wrap' },
+          h(
+            'table',
+            {},
+            h(
+              'thead',
+              {},
+              h(
+                'tr',
+                {},
+                ['Routine', 'Owner', 'Repeats', 'Next due', 'State', 'Last done', ''].map((t) =>
+                  h('th', { scope: 'col' }, t),
+                ),
+              ),
+            ),
+            h(
+              'tbody',
+              {},
+              routines.map((r) => {
+                const days = daysBetween(state.today, r.due);
+                const st =
+                  days < 0
+                    ? tag(`Late by ${-days} day${days === -1 ? '' : 's'}`, 'bad')
+                    : days <= 2
+                      ? tag(
+                          days === 0
+                            ? 'Due today'
+                            : days === 1
+                              ? 'Due tomorrow'
+                              : `Due in ${days} days`,
+                          'warn',
+                        )
+                      : tag('On track', 'good');
+                return h(
+                  'tr',
+                  {},
+                  h('td', {}, link(r.id, r.title)),
+                  h('td', {}, whoName(r.owner)),
+                  h('td', {}, EVERY_LABEL[r.every]),
+                  h('td', {}, niceDate(r.due)),
+                  h('td', {}, st),
+                  h('td', {}, lastDone(r.id) ? niceDate(lastDone(r.id)) : 'Not yet'),
+                  h('td', {}, workActions(r)),
+                );
+              }),
+            ),
+          ),
+        )
+      : h(
+          'p',
+          { class: 'empty' },
+          'No routines yet. Create one with brain new work_item and kind routine, every week.',
+        ),
+  ];
+}
+
+function viewGoals() {
+  const goals = state.records.filter((r) => r.type === 'goal');
+  return [
+    h('header', { class: 'section' }, h('h1', {}, 'Goals')),
+    goals.length
+      ? h(
+          'div',
+          { class: 'grid2' },
+          goals.map((g) => {
+            const work = state.records.filter((r) => r.type === 'work_item' && r.goal === g.id);
+            const open = work.filter((r) => !['done', 'stopped'].includes(r.status)).length;
+            const left = daysBetween(state.today, g.target_date);
+            return h(
+              'article',
+              { class: 'card' },
+              h('a', { href: `#r/${g.id}` }, g.title),
+              h(
+                'div',
+                { class: 'row-meta' },
+                statusTag(g.status),
+                h('span', {}, `Target ${niceDate(g.target_date)}`),
+                left >= 0 ? h('span', {}, `${left} days left`) : tag('Past target', 'bad'),
+              ),
+              h('p', { class: 'small' }, `Measured by: ${g.metric}`),
+              h(
+                'p',
+                { class: 'small muted' },
+                `${open} open of ${work.length} linked work items. Owner ${whoName(g.owner)}.`,
+              ),
+            );
+          }),
+        )
+      : h('p', { class: 'empty' }, 'No goals yet.'),
+  ];
+}
+
+function recordTable(records, cols) {
+  if (!records.length) return h('p', { class: 'empty' }, 'Nothing here yet.');
+  return h(
+    'div',
+    { class: 'table-wrap' },
+    h(
+      'table',
+      {},
+      h(
+        'thead',
+        {},
+        h(
+          'tr',
+          {},
+          cols.map((c) => h('th', { scope: 'col' }, c[0])),
+        ),
+      ),
+      h(
+        'tbody',
+        {},
+        records.map((r) =>
+          h(
+            'tr',
+            {},
+            cols.map((c) => h('td', {}, c[1](r))),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+function viewPlans() {
+  const specs = state.records.filter((r) => r.type === 'spec');
+  return [
+    h(
+      'header',
+      { class: 'section' },
+      h('h1', {}, 'Plans'),
+      h(
+        'p',
+        { class: 'muted' },
+        'Each plan (spec) says what a piece of work is for and how we will know it is done. Nothing gets built before its plan is approved by someone other than its owner.',
+      ),
+    ),
+    recordTable(specs, [
+      ['Plan', (r) => link(r.id, r.title)],
+      ['State', (r) => statusTag(r.status)],
+      ['Owner', (r) => whoName(r.owner)],
+      ['For', (r) => (r.work_item ? link(r.work_item, r.work_item) : '')],
+    ]),
+  ];
+}
+
+function viewKnowledge() {
+  const facts = state.records.filter((r) => r.type === 'fact');
+  const surfaces = state.records.filter((r) => r.type === 'surface' && r.status === 'active');
+  const decisions = state.records.filter((r) => r.type === 'decision');
+  const misses = state.records.filter((r) => r.type === 'miss');
+  return [
+    h(
+      'header',
+      { class: 'section' },
+      h('h1', {}, 'Knowledge'),
+      h(
+        'p',
+        { class: 'muted' },
+        'What we know, what we decided and what we learned. Each fact lists the pages that repeat it, so a change reaches all of them.',
+      ),
+    ),
+    section(
+      'Facts',
+      facts.length,
+      recordTable(facts, [
+        ['Fact', (r) => link(r.id, r.title)],
+        ['Source', (r) => `${r.source} (${r.source_date})`],
+        [
+          'Repeated on',
+          (r) =>
+            surfaces
+              .filter((s) => (s.cites || []).includes(r.id))
+              .map((s) => s.location)
+              .join('; ') || 'Nowhere yet',
+        ],
+      ]),
+    ),
+    section(
+      'Decisions',
+      decisions.length,
+      recordTable(decisions, [
+        ['Decision', (r) => link(r.id, r.title)],
+        ['State', (r) => statusTag(r.status)],
+        ['Decided', (r) => `${r.decided_by}, ${r.date}`],
+      ]),
+    ),
+    section(
+      'Lessons',
+      misses.length,
+      recordTable(misses, [
+        ['What happened', (r) => link(r.id, r.title)],
+        ['State', (r) => statusTag(r.status)],
+        ['Rule change', (r) => r.rule_change || 'None yet'],
+      ]),
+    ),
+  ];
+}
+
+function viewActivity() {
+  return [
+    h(
+      'header',
+      { class: 'section' },
+      h('h1', {}, 'Activity'),
+      h('p', { class: 'muted' }, 'The latest dated changes in the ledger, newest first.'),
+    ),
+    state.issues.length
+      ? h(
+          'div',
+          { class: 'notice bad' },
+          h('strong', {}, `${state.issues.length} check problem(s): `),
+          state.issues.slice(0, 5).map((i) => h('div', { class: 'small' }, i.text)),
+        )
+      : null,
+    recordTable(state.timeline, [
+      ['Date', (e) => niceDate(e.date)],
+      ['What', (e) => e.kind],
+      ['Record', (e) => link(e.id, `${e.id} ${byId(e.id)?.title || ''}`)],
+      ['Detail', (e) => e.text],
+    ]),
+  ];
+}
+
+function viewAi() {
+  const pre = h(
+    'pre',
+    { class: 'brief', tabindex: '0', 'aria-label': 'Context brief' },
+    'Loading the brief…',
+  );
+  fetch('/context.md')
+    .then((r) => r.text())
+    .then((t) => {
+      pre.textContent = t;
+    })
+    .catch(() => {
+      pre.textContent = 'Could not load the brief.';
+    });
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(pre.textContent);
+      say('Copied the brief. Paste it as the first message to any AI.');
+    } catch {
+      const range = document.createRange();
+      range.selectNodeContents(pre);
+      const sel = getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+      say('Selected the brief. Press Cmd+C or Ctrl+C to copy.');
+    }
+  };
+  return [
+    h(
+      'header',
+      { class: 'section' },
+      h('h1', {}, 'Ask an AI'),
+      h(
+        'p',
+        { class: 'muted' },
+        'Any AI can catch up on where things stand from this brief. It is rebuilt from the ledger every time.',
+      ),
+    ),
+    h(
+      'section',
+      { class: 'section' },
+      h('h2', {}, 'How to use it'),
+      h(
+        'ul',
+        {},
+        h(
+          'li',
+          {},
+          h('strong', {}, 'Claude Code or another coding agent: '),
+          'it reads AGENTS.md, which says to run ',
+          h('code', {}, 'brain context'),
+          ' first.',
+        ),
+        h(
+          'li',
+          {},
+          h('strong', {}, 'Claude Desktop or any MCP client: '),
+          'connect the company-brain MCP server; the brief is the resource ',
+          h('code', {}, 'ledger://context'),
+          '.',
+        ),
+        h(
+          'li',
+          {},
+          h('strong', {}, 'Any chat app or API, for example through OpenRouter: '),
+          'copy the brief below and paste it as the first message (or system prompt).',
+        ),
+        h(
+          'li',
+          {},
+          h('strong', {}, 'Scripts: '),
+          'fetch ',
+          h('code', {}, `${location.origin}/context.md`),
+          ' while this workspace is running.',
+        ),
+      ),
+    ),
+    h(
+      'div',
+      { class: 'row' },
+      h('button', { type: 'button', class: 'btn primary', onclick: copy }, 'Copy the brief'),
+    ),
+    pre,
+  ];
+}
+
+// ---------- a record page ----------
+
+function inline(text) {
+  const out = [];
+  const re =
+    /(\*\*([^*]+)\*\*|`([^`]+)`|\[([^\]]+)\]\(([^)\s]+)\)|\b((?:GOAL|WI|SPEC|DEC|FACT|REV|MISS|SURF)-\d{4,})\b)/g;
+  let last = 0;
+  let m;
+  while ((m = re.exec(text))) {
+    if (m.index > last) out.push(text.slice(last, m.index));
+    if (m[2]) out.push(h('strong', {}, m[2]));
+    else if (m[3]) out.push(h('code', {}, m[3]));
+    else if (m[4]) {
+      const href = m[5];
+      const safe = /^https?:\/\//.test(href);
+      out.push(
+        safe
+          ? h('a', { href, rel: 'noopener noreferrer nofollow', target: '_blank' }, m[4])
+          : h('span', {}, m[4]),
+      );
+    } else if (m[6]) out.push(byId(m[6]) ? h('a', { href: `#r/${m[6]}` }, m[6]) : m[6]);
+    last = re.lastIndex;
+  }
+  if (last < text.length) out.push(text.slice(last));
+  return out;
+}
+
+function markdown(text) {
+  const blocks = [];
+  const lines = text.split('\n');
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    if (line.trim() === '') {
+      i++;
+      continue;
+    }
+    if (line.startsWith('```')) {
+      const code = [];
+      i++;
+      while (i < lines.length && !lines[i].startsWith('```')) code.push(lines[i++]);
+      i++;
+      blocks.push(h('pre', {}, code.join('\n')));
+      continue;
+    }
+    const heading = /^(#{1,4})\s+(.*)$/.exec(line);
+    if (heading) {
+      blocks.push(h(`h${Math.min(4, heading[1].length + 1)}`, {}, inline(heading[2])));
+      i++;
+      continue;
+    }
+    if (/^\s*([-*]|\d+\.)\s+/.test(line)) {
+      const ordered = /^\s*\d+\./.test(line);
+      const items = [];
+      while (i < lines.length && /^\s*([-*]|\d+\.)\s+/.test(lines[i]))
+        items.push(h('li', {}, inline(lines[i++].replace(/^\s*([-*]|\d+\.)\s+/, ''))));
+      blocks.push(h(ordered ? 'ol' : 'ul', {}, items));
+      continue;
+    }
+    if (line.startsWith('|')) {
+      const rows = [];
+      while (i < lines.length && lines[i].startsWith('|')) rows.push(lines[i++]);
+      const cells = (r) =>
+        r
+          .replace(/^\||\|$/g, '')
+          .split('|')
+          .map((c) => c.trim());
+      const body = rows.filter((r) => !/^\|[\s|:-]+\|$/.test(r));
+      blocks.push(
+        h(
+          'div',
+          { class: 'table-wrap' },
+          h(
+            'table',
+            {},
+            body.map((r, n) =>
+              h(
+                'tr',
+                {},
+                cells(r).map((c) => h(n === 0 ? 'th' : 'td', {}, inline(c))),
+              ),
+            ),
+          ),
+        ),
+      );
+      continue;
+    }
+    const para = [];
+    while (
+      i < lines.length &&
+      lines[i].trim() !== '' &&
+      !/^(#{1,4}\s|```|\s*([-*]|\d+\.)\s|\|)/.test(lines[i])
+    )
+      para.push(lines[i++]);
+    blocks.push(h('p', {}, inline(para.join(' '))));
+  }
+  return blocks;
+}
+
+const PROP_ORDER = [
+  ['status', 'Status'],
+  ['owner', 'Owner'],
+  ['checker', 'Reviewer'],
+  ['kind', 'Kind'],
+  ['every', 'Repeats'],
+  ['due', 'Due'],
+  ['planned_for', 'Planned for'],
+  ['estimate_minutes', 'Estimate'],
+  ['when', 'When'],
+  ['next_action', 'Next step'],
+  ['goal', 'Goal'],
+  ['parent', 'Part of'],
+  ['spec', 'Plan'],
+  ['work_item', 'For work'],
+  ['metric', 'Measured by'],
+  ['target_date', 'Target date'],
+  ['in_order_to', 'In order to'],
+  ['done_test', 'Done when'],
+  ['source', 'Source'],
+  ['grade', 'Evidence'],
+  ['location', 'Location'],
+  ['cites', 'Cites'],
+  ['verified', 'Last checked'],
+  ['created', 'Created'],
+  ['updated', 'Updated'],
+];
+
+async function viewRecord(id) {
+  const res = await fetch(`/api/record/${encodeURIComponent(id)}`);
+  if (!res.ok) return [h('h1', {}, 'Not found'), h('p', {}, `${id} is not in this ledger.`)];
+  const rec = await res.json();
+  const d = rec.data;
+  const value = (key, v) => {
+    if (key === 'status') return statusTag(v);
+    if (key === 'owner' || key === 'checker') return whoName(v);
+    if (key === 'every') return EVERY_LABEL[v];
+    if (key === 'estimate_minutes') return minutes(v);
+    if (['due', 'planned_for', 'target_date', 'verified', 'created', 'updated'].includes(key))
+      return niceDate(v);
+    if (Array.isArray(v))
+      return h(
+        'span',
+        {},
+        v.map((x, n) => [n ? ', ' : '', byId(x) ? link(x, x) : x]),
+      );
+    if (typeof v === 'string' && byId(v)) return link(v, `${v} ${byId(v).title}`);
+    return String(v);
+  };
+  const props = PROP_ORDER.filter(([k]) => d[k] !== undefined).map(([k, label]) => [
+    h('dt', {}, label),
+    h('dd', {}, value(k, d[k])),
+  ]);
+  const item = byId(id);
+  const issues = state.issues.filter((i) => i.id === id);
+  return [
+    h(
+      'p',
+      { class: 'muted small' },
+      `${TYPE_LABEL[rec.type]} · `,
+      h('span', { class: 'id' }, id),
+      ` · ${rec.file}`,
+    ),
+    h('h1', {}, d.title),
+    issues.length
+      ? h(
+          'div',
+          { class: 'notice bad' },
+          issues.map((i) => h('div', { class: 'small' }, i.text)),
+        )
+      : null,
+    rec.type === 'work_item' && item ? workActions(item) : null,
+    h('dl', { class: 'props' }, props),
+    h(
+      'div',
+      { class: 'body' },
+      rec.body.trim() ? markdown(rec.body) : h('p', { class: 'muted' }, 'No notes yet.'),
+    ),
+    rec.backlinks.length
+      ? section(
+          'Linked from',
+          rec.backlinks.length,
+          h(
+            'ul',
+            { class: 'rows' },
+            rec.backlinks.map((b) =>
+              h(
+                'li',
+                { class: 'row-item' },
+                h(
+                  'div',
+                  { class: 'row-main' },
+                  link(b.id, b.title),
+                  h(
+                    'div',
+                    { class: 'row-meta' },
+                    h('span', { class: 'id' }, b.id),
+                    statusTag(b.status),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        )
+      : null,
+    h(
+      'p',
+      { class: 'small muted' },
+      'To change the text of this record, edit its file or ask an agent to propose a change. The workspace changes status, plans and triage.',
+    ),
+  ];
+}
+
+// ---------- routing and chrome ----------
+
+const VIEWS = {
+  today: viewToday,
+  triage: viewTriage,
+  mine: viewMine,
+  board: viewBoard,
+  routines: viewRoutines,
+  goals: viewGoals,
+  plans: viewPlans,
+  knowledge: viewKnowledge,
+  activity: viewActivity,
+  ai: viewAi,
+};
+const TITLES = {
+  today: 'Today',
+  triage: 'Triage',
+  mine: 'My work',
+  board: 'Board',
+  routines: 'Routines',
+  goals: 'Goals',
+  plans: 'Plans',
+  knowledge: 'Knowledge',
+  activity: 'Activity',
+  ai: 'Ask an AI',
+};
+
+function drawChrome() {
+  const select = document.getElementById('person');
+  select.replaceChildren(
+    ...state.people.map((p) => h('option', { value: p, selected: p === person }, p)),
+  );
+  const count = state.agenda.triage.length;
+  document.getElementById('triage-count').textContent = count ? String(count) : '';
+  document.getElementById('triage-count').setAttribute('aria-label', `${count} to sort`);
+}
+
+let lastRoute = null;
+async function render() {
+  const hash = location.hash.slice(1) || 'today';
+  const recordMatch = /^r\/([A-Z]+-\d{4,})$/.exec(hash);
+  const name = recordMatch ? null : VIEWS[hash] ? hash : 'today';
+  for (const a of document.querySelectorAll('#nav a')) {
+    if (a.dataset.view === name) a.setAttribute('aria-current', 'page');
+    else a.removeAttribute('aria-current');
+  }
+  const content = recordMatch ? await viewRecord(recordMatch[1]) : VIEWS[name]();
+  view.replaceChildren(...content.flat().filter(Boolean));
+  document.title = `${recordMatch ? recordMatch[1] : TITLES[name]} · company-brain`;
+  if (lastRoute !== hash) {
+    lastRoute = hash;
+    document.getElementById('main').focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+  }
+}
+
+// ---------- search ----------
+
+const search = document.getElementById('search');
+const searchInput = document.getElementById('search-input');
+const searchResults = document.getElementById('search-results');
+
+function drawSearch() {
+  const q = searchInput.value.trim().toLowerCase();
+  const hits = state.records
+    .filter((r) => !q || r.id.toLowerCase().includes(q) || r.title.toLowerCase().includes(q))
+    .sort(
+      (a, b) =>
+        (b.id.toLowerCase() === q) - (a.id.toLowerCase() === q) ||
+        (b.title.toLowerCase().startsWith(q) ? 1 : 0) -
+          (a.title.toLowerCase().startsWith(q) ? 1 : 0),
+    )
+    .slice(0, 12);
+  searchResults.replaceChildren(
+    ...(hits.length
+      ? hits.map((r) =>
+          h(
+            'li',
+            {},
+            h(
+              'a',
+              { href: `#r/${r.id}`, onclick: () => search.close() },
+              h('span', { class: 'id' }, r.id),
+              h('span', {}, r.title),
+              h('span', { class: 'muted small' }, TYPE_LABEL[r.type]),
+            ),
+          ),
+        )
+      : [h('li', { class: 'muted small' }, 'No matches.')]),
+  );
+}
+
+function openSearch() {
+  searchInput.value = '';
+  drawSearch();
+  search.showModal();
+  searchInput.focus();
+}
+
+searchInput.addEventListener('input', drawSearch);
+search.querySelector('form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const first = searchResults.querySelector('a');
+  if (first) {
+    location.hash = first.getAttribute('href');
+    search.close();
+  }
+});
+document.getElementById('open-search').addEventListener('click', openSearch);
+
+document.addEventListener('keydown', (e) => {
+  const typing =
+    /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '') ||
+    dialog.open ||
+    search.open;
+  if (typing || e.metaKey || e.ctrlKey || e.altKey) {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      openSearch();
+    }
+    return;
+  }
+  if (e.key === '/') {
+    e.preventDefault();
+    openSearch();
+  } else if (e.key === 'c') {
+    e.preventDefault();
+    if (!document.getElementById('capture')) location.hash = '#triage';
+    setTimeout(() => document.getElementById('capture')?.focus(), 50);
+  }
+});
+
+document.getElementById('person').addEventListener('change', async (e) => {
+  person = e.target.value;
+  try {
+    localStorage.setItem('brain-person', person);
+  } catch {
+    // Remembering the person is a convenience only.
+  }
+  await load();
+  render();
+  say(`Now showing ${person}'s day`);
+});
+
+window.addEventListener('hashchange', render);
+
+load()
+  .then(render)
+  .catch((error) => {
+    view.replaceChildren(h('h1', {}, 'The workspace could not load'), h('p', {}, error.message));
+  });

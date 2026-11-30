@@ -516,3 +516,73 @@ describe('change propagation commands', () => {
     expect(tl).toContain('2026-12-02  SURF-0002  verified');
   });
 });
+
+describe('the daily loop', () => {
+  it('REQ-149 captures, triages, plans and shows the day', async () => {
+    await seed();
+    expect(await ok('capture', 'Call the printer', '--note', 'About flyers')).toMatch(
+      /^Captured WI-\d{4} .*status triage/,
+    );
+    const id = /WI-\d{4}/.exec(await ok('list', '--status', 'triage'))?.[0] ?? '';
+    expect((await brain('triage', id, 'decline')).code).toBe(EXIT.usage);
+    expect((await brain('triage', id, 'merge')).code).toBe(EXIT.usage);
+    expect(
+      await ok('triage', id, 'accept', '--next', 'Ask for a quote', '--plan', '2026-11-29'),
+    ).toContain('status ready');
+    expect(await ok('plan', id, '--estimate', '20', '--when', 'after lunch')).toContain('Planned');
+    expect((await brain('plan', id, '--estimate', 'lots')).code).toBe(EXIT.usage);
+    const day = await ok('today', '--as', 'alice');
+    expect(day).toContain('alice, 2026-11-29');
+    expect(day).toContain(`${id} Call the printer (ready, 20 min, when: after lunch`);
+    expect(JSON.parse(await ok('today', '--json'))).toMatchObject({
+      person: 'alice',
+      plannedMinutes: 20,
+    });
+    expect((await brain('today', '--as', 'nobody')).code).toBe(EXIT.usage);
+    expect(await ok('plan', id, '--clear')).toContain('Planned');
+    expect(await ok('today')).toContain('Nothing planned');
+  });
+
+  it('REQ-149 completes a routine', async () => {
+    await seed();
+    await ok(
+      'new',
+      'work_item',
+      '--title',
+      'Weekly blog',
+      '--owner',
+      'bob',
+      '--status',
+      'ready',
+      '--set',
+      'kind=routine',
+      '--set',
+      'every=week',
+      '--set',
+      'next_action=write it',
+      '--set',
+      'due=2026-11-27',
+      '--set',
+      'risk_class=low',
+      '--set',
+      'checker=bob',
+    );
+    const id = /WI-\d{4}/.exec(await ok('list', '--text', 'Weekly blog'))?.[0] ?? '';
+    expect(await ok('routine-done', id, '--note', 'posted')).toBe(
+      `Done ${id}. Next due 2026-12-06\n`,
+    );
+    expect((await brain('routine-done', 'GOAL-0001')).code).toBe(EXIT.refused);
+  });
+
+  it('REQ-148 prints or writes the context brief', async () => {
+    await seed();
+    expect(await ok('context')).toContain('# Where things stand (2026-11-29)');
+    expect(await ok('context', '--out', 'brief.md')).toBe('Wrote the brief to brief.md\n');
+    expect(await readFile(join(cwd, 'brief.md'), 'utf8')).toContain('## Rules for any agent');
+  });
+
+  it('REQ-156 the demo ledger passes check', async () => {
+    const demo = join(repoRoot, 'examples/demo/ledger');
+    expect((await brain('--today', '2026-11-30', '--ledger', demo, 'check')).code).toBe(EXIT.ok);
+  });
+});

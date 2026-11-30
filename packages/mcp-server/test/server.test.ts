@@ -9,6 +9,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { checkLedger, loadLedger, stringifyRecord } from '@company-brain/ledger';
 import {
+  CONTEXT_URI,
   createServer,
   LIMITS,
   resolveLedgerRoot,
@@ -84,6 +85,14 @@ describe('mcp server', () => {
     for (const forbidden of ['approve', 'close', 'stop', 'retire', 'gate', 'next']) {
       expect(names.some((n) => n.includes(forbidden))).toBe(false);
     }
+  });
+
+  it('REQ-148 exposes the context brief as a resource, with no new tool', async () => {
+    const { resources } = await client.listResources();
+    expect(resources.map((r) => r.uri)).toEqual([CONTEXT_URI]);
+    const { contents } = await client.readResource({ uri: CONTEXT_URI });
+    expect(contents[0]).toMatchObject({ mimeType: 'text/markdown' });
+    expect(JSON.stringify(contents[0])).toContain('# Where things stand (2026-11-30)');
   });
 
   it('REQ-031 gets a record', async () => {
