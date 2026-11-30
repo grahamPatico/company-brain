@@ -6,3 +6,4 @@ export * from './gates.js';
 export * from './query.js';
 export * from './operations.js';
 export * from './learning.js';
+export * from './propagation.js';

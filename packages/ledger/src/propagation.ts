@@ -1,0 +1,324 @@
+import { join } from 'node:path';
+import { readFile } from 'node:fs/promises';
+import {
+  checkLedger,
+  daysOutOfSync,
+  isLive,
+  resolveOwner,
+  staleCites,
+  wipCapFor,
+  type StaleCite,
+} from './gates.js';
+import { repeatReport } from './learning.js';
+import { GateError, todayIso, type OperationOptions, type WriteResult } from './operations.js';
+import {
+  RECORD_TYPES,
+  validateRecordData,
+  type Fact,
+  type RecordData,
+  type RecordType,
+  type Surface,
+} from './schemas.js';
+import {
+  LedgerPathError,
+  loadLedger,
+  writeLedgerFile,
+  writeRecord,
+  type Ledger,
+  type LedgerRecord,
+} from './store.js';
+
+export const METRICS_FILE = 'metrics.jsonl';
+
+async function save(root: string, data: RecordData, body: string): Promise<string> {
+  try {
+    return await writeRecord(root, data, body);
+  } catch (error) {
+    if (error instanceof LedgerPathError) throw new GateError(error.message);
+    throw error;
+  }
+}
+
+function appendSection(body: string, section: string): string {
+  return body.trim().length > 0 ? `${body.trimEnd()}\n\n${section}` : section;
+}
+
+/** One surface that repeats a fact, and whether it still matches. */
+export interface ImpactRow {
+  id: string;
+  file: string;
+  location: string;
+  owner: string;
+  /** The person behind the owner (the role holder for a role owner). */
+  person: string;
+  inSync: boolean;
+  daysOutOfSync: number;
+  stale: StaleCite[];
+}
+
+export interface Impact {
+  fact: string;
+  surfaces: ImpactRow[];
+  /** Out-of-sync surfaces grouped by the person who must update them: who to tell. */
+  notify: { person: string; surfaces: string[] }[];
+}
+
+function isSurface(record: LedgerRecord): record is LedgerRecord<Surface> {
+  return record.type === 'surface';
+}
+
+/** Every active surface citing a fact, in sync or not, and who to tell about the ones that are not. */
+export function impactOf(ledger: Ledger, factId: string, today: string = todayIso()): Impact {
+  const surfaces = ledger.records
+    .filter(isSurface)
+    .filter((r) => r.data.status === 'active' && r.data.cites.includes(factId))
+    .map((r): ImpactRow => {
+      const stale = staleCites(ledger, r);
+      return {
+        id: r.id,
+        file: r.file,
+        location: r.data.location,
+        owner: r.data.owner,
+        person: resolveOwner(ledger, r.data.owner) ?? r.data.owner,
+        inSync: stale.length === 0,
+        daysOutOfSync: daysOutOfSync(stale, today),
+        stale,
+      };
+    })
+    .sort((a, b) => a.person.localeCompare(b.person) || a.id.localeCompare(b.id));
+  const byPerson = new Map<string, string[]>();
+  for (const row of surfaces) {
+    if (row.inSync) continue;
+    byPerson.set(row.person, [...(byPerson.get(row.person) ?? []), row.id]);
+  }
+  return {
+    fact: factId,
+    surfaces,
+    notify: [...byPerson.entries()].map(([person, ids]) => ({ person, surfaces: ids })),
+  };
+}
+
+export interface ChangeInput {
+  /** The new claim, written as the fact's title. */
+  title: string;
+  reason: string;
+  /** Other fact fields to change, such as source, source_date or grade. */
+  fields?: Record<string, unknown>;
+}
+
+/** Change a current fact's claim, keep the old claim in its body, and report who must update what. */
+export async function changeFact(
+  root: string,
+  id: string,
+  input: ChangeInput,
+  options: OperationOptions = {},
+): Promise<{ result: WriteResult; impact: Impact }> {
+  const today = options.today ?? todayIso();
+  if (input.reason.trim().length === 0) throw new GateError('change needs a reason');
+  if (input.title.trim().length === 0) throw new GateError('change needs the new claim as --title');
+  const ledger = await loadLedger(root);
+  const record = ledger.records.find((r) => r.id === id);
+  if (record?.data.type !== 'fact') {
+    throw new GateError(record ? `${id} is a ${record.type}, not a fact` : `${id} not found`);
+  }
+  const fact = record as LedgerRecord<Fact>;
+  if (fact.data.status !== 'current')
+    throw new GateError(`${id} is retired; change a current fact`);
+  const forbidden = ['id', 'type', 'status', 'owner', 'created', 'updated', 'title'];
+  const extra = Object.fromEntries(
+    Object.entries(input.fields ?? {}).filter(([k]) => !forbidden.includes(k)),
+  );
+  const checked = validateRecordData({
+    ...fact.data,
+    ...extra,
+    title: input.title.trim(),
+    updated: today,
+  });
+  if (!checked.ok) {
+    throw new GateError(
+      `${id} would not be a valid fact`,
+      checked.issues.map((i) => ({
+        gate: 'schema' as const,
+        id,
+        file: fact.file,
+        message: i.path ? `${i.path}: ${i.message}` : i.message,
+      })),
+    );
+  }
+  const section = `## Changed ${today}\n\nWas: ${fact.data.title}\nNow: ${input.title.trim()}\nReason: ${input.reason.trim()}`;
+  const body = appendSection(fact.body, section);
+  const file = await save(root, checked.data, body);
+  const after = await loadLedger(root);
+  return {
+    result: { id, file, path: join(root, file), data: checked.data },
+    impact: impactOf(after, id, today),
+  };
+}
+
+/** Record that a person checked a surface against the facts it cites today. */
+export async function verifySurface(
+  root: string,
+  id: string,
+  note = '',
+  options: OperationOptions = {},
+): Promise<WriteResult> {
+  const today = options.today ?? todayIso();
+  const ledger = await loadLedger(root);
+  const record = ledger.records.find((r) => r.id === id);
+  if (!record || !isSurface(record)) {
+    throw new GateError(record ? `${id} is a ${record.type}, not a surface` : `${id} not found`);
+  }
+  if (record.data.status !== 'active')
+    throw new GateError(`${id} is retired; only an active surface can be verified`);
+  const cited = record.data.cites
+    .map((c) => {
+      const f = ledger.records.find((r) => r.id === c);
+      return f ? `${c} (${f.data.title}, updated ${f.data.updated})` : c;
+    })
+    .join('; ');
+  const section = `## Verified ${today}\n\nMatches ${cited}.${note.trim() ? `\nNote: ${note.trim()}` : ''}`;
+  const data = { ...record.data, verified: today, updated: today };
+  const file = await save(root, data, appendSection(record.body, section));
+  return { id, file, path: join(root, file), data };
+}
+
+export interface TimelineEvent {
+  date: string;
+  id: string;
+  kind: 'created' | 'changed' | 'verified' | 'stopped' | 'handed off';
+  text: string;
+}
+
+const SECTION_RE =
+  /^## (Changed|Verified|Stopped|Handed off) (\d{4}-\d{2}-\d{2})[ \t]*\n\n?([^\n]*)/gm;
+
+/** Dated events from the ledger, oldest first: what changed, when, and on which record. */
+export function timeline(
+  ledger: Ledger,
+  filter: { since?: string; id?: string } = {},
+): TimelineEvent[] {
+  const events: TimelineEvent[] = [];
+  for (const r of ledger.records) {
+    if (filter.id !== undefined && r.id !== filter.id) continue;
+    events.push({ date: r.data.created, id: r.id, kind: 'created', text: r.data.title });
+    for (const m of r.body.matchAll(SECTION_RE)) {
+      const kind = (m[1] ?? '').toLowerCase() as TimelineEvent['kind'];
+      const date = m[2] ?? '';
+      let text = (m[3] ?? '').trim();
+      if (kind === 'changed') {
+        const now = /^Now: (.*)$/m.exec(r.body.slice(m.index))?.[1];
+        if (now) text = `now: ${now}`;
+      }
+      events.push({ date, id: r.id, kind, text });
+    }
+  }
+  const order = ['created', 'changed', 'handed off', 'verified', 'stopped'];
+  return events
+    .filter((e) => filter.since === undefined || e.date >= filter.since)
+    .sort(
+      (a, b) =>
+        a.date.localeCompare(b.date) ||
+        order.indexOf(a.kind) - order.indexOf(b.kind) ||
+        a.id.localeCompare(b.id),
+    );
+}
+
+export interface MetricsSnapshot {
+  date: string;
+  records: Partial<Record<RecordType, number>>;
+  work: { open: number; active: number; overdue: number; overdueIds: string[] };
+  wip: { person: string; active: number; cap: number }[];
+  surfaces: { active: number; outOfSync: number; oldestDaysOutOfSync: number };
+  misses: { open: number; repeatRate: number };
+  issues: Partial<Record<string, number>>;
+}
+
+/** A snapshot of the ledger's health, for the weekly review and for tracking over time. */
+export function metricsSnapshot(ledger: Ledger, today: string = todayIso()): MetricsSnapshot {
+  const records: Partial<Record<RecordType, number>> = {};
+  for (const t of RECORD_TYPES) {
+    const n = ledger.records.filter((r) => r.type === t).length;
+    if (n > 0) records[t] = n;
+  }
+  const work = ledger.records.filter((r) => r.data.type === 'work_item');
+  const open = work.filter((r) => isLive(r));
+  const overdue = open.filter((r) => r.data.type === 'work_item' && r.data.due < today);
+  const activeBy = new Map<string, number>();
+  for (const r of work) {
+    if (r.data.status !== 'active') continue;
+    const person = resolveOwner(ledger, r.data.owner) ?? r.data.owner;
+    activeBy.set(person, (activeBy.get(person) ?? 0) + 1);
+  }
+  const surfaces = ledger.records.filter(isSurface).filter((r) => r.data.status === 'active');
+  const days = surfaces.map((s) => {
+    const stale = staleCites(ledger, s);
+    return stale.length === 0 ? -1 : daysOutOfSync(stale, today);
+  });
+  const issues: Partial<Record<string, number>> = {};
+  for (const issue of checkLedger(ledger, today))
+    issues[issue.gate] = (issues[issue.gate] ?? 0) + 1;
+  const repeats = repeatReport(ledger);
+  return {
+    date: today,
+    records,
+    work: {
+      open: open.length,
+      active: work.filter((r) => r.data.status === 'active').length,
+      overdue: overdue.length,
+      overdueIds: overdue.map((r) => r.id),
+    },
+    wip: [...activeBy.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([person, active]) => ({ person, active, cap: wipCapFor(ledger, person) })),
+    surfaces: {
+      active: surfaces.length,
+      outOfSync: days.filter((d) => d >= 0).length,
+      oldestDaysOutOfSync: Math.max(0, ...days),
+    },
+    misses: {
+      open: ledger.records.filter((r) => r.data.type === 'miss' && r.data.status === 'open').length,
+      repeatRate: Math.round(repeats.rate * 1000) / 1000,
+    },
+    issues,
+  };
+}
+
+/** Append one snapshot to the ledger's metrics file. */
+export async function recordMetrics(root: string, snapshot: MetricsSnapshot): Promise<string> {
+  let existing = '';
+  try {
+    existing = await readFile(join(root, METRICS_FILE), 'utf8');
+  } catch {
+    existing = '';
+  }
+  const line = `${JSON.stringify(snapshot)}\n`;
+  const content =
+    existing.length === 0 || existing.endsWith('\n') ? existing + line : `${existing}\n${line}`;
+  try {
+    await writeLedgerFile(root, METRICS_FILE, content, 'replace');
+  } catch (error) {
+    if (error instanceof LedgerPathError) throw new GateError(error.message);
+    throw error;
+  }
+  return METRICS_FILE;
+}
+
+/** Every recorded snapshot, oldest first. Lines that do not parse are skipped. */
+export async function metricsHistory(root: string): Promise<MetricsSnapshot[]> {
+  let text = '';
+  try {
+    text = await readFile(join(root, METRICS_FILE), 'utf8');
+  } catch {
+    return [];
+  }
+  const out: MetricsSnapshot[] = [];
+  for (const line of text.split('\n')) {
+    if (line.trim().length === 0) continue;
+    try {
+      out.push(JSON.parse(line) as MetricsSnapshot);
+    } catch {
+      // A damaged line is skipped, not fatal: the file is append-only history.
+    }
+  }
+  return out;
+}

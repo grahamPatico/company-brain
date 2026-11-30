@@ -24,6 +24,7 @@ What exists today:
 |---|---|
 | `@company-brain/ledger`: record schemas, front matter read and write, id allocation, gates G1 to G3, validation | Built, Phase 1 slice |
 | Learning loop (SPEC-0003, draft): gates G4 fix in place and G5 no orphans, role owners, `brain repeats`, `brain handoff` | Built in a draft pull request, waiting on spec approval |
+| Change propagation (SPEC-0004, draft): surfaces, gate G6 in sync, `brain change`, `impact`, `verify`, `timeline`, `metrics` | Built in a draft pull request, waiting on spec approval |
 | `@company-brain/cli`: the `brain` command (`init`, `new`, `list`, `next`, `close`, `stop`, `check`) | Built, Phase 1 slice |
 | `@company-brain/mcp-server`: `ledger_get`, `ledger_query`, `ledger_propose` (read and propose only) | Built, Phase 1 slice |
 | [`./ledger`](ledger): this project's own tracker, checked in CI with `brain check` | In use |
@@ -104,6 +105,11 @@ Gates proposed in [SPEC-0003](docs/specs/learning-loop.md) (draft, built in a dr
 
 - **G4 fix in place**: a miss closes only when it names a `check` (`gate:`, `ci:`, `test:` or `form:`) that now runs where the mistake happens. A `rule_change` alone is a note, not a fix. Misses link the earlier miss they repeat with `repeat_of`, and `brain repeats` shows the repeat rate and the longest chains.
 - **G5 no orphans**: an owner in `config.yaml` can have a `left` date. A live record owned or checked by someone who left fails `brain check`, and `brain handoff <from> --to <to>` moves every live record in one step, refusing if it would break a gate. Records can also be owned by a role (`owner: role:finance-lead`), held by one person in `config.yaml`, so a departure is a one-line change.
+
+Proposed in [SPEC-0004](docs/specs/change-propagation.md) (draft, built in a draft pull request):
+
+- **G6 in sync**: a `surface` record names a place outside the ledger that repeats facts (the website's shipping page, a store listing, a policy, a support reply, a README) and the date someone last checked it. When a fact it cites changes, the surface fails `brain check` until it is updated and `brain verify` is run.
+- `brain change FACT-0012 --title "Lead time is 8 weeks" --reason "supplier notice"` rewrites the fact, keeps the old claim in its body, and prints who must update what. `brain impact` shows the same list at any time, `brain timeline` shows every dated change and check, and `brain metrics --record` keeps a snapshot of open, overdue and out-of-sync work in `ledger/metrics.jsonl` so the trend is visible week to week.
 
 The full contract is in [docs/specs/phase-1.md](docs/specs/phase-1.md).
 

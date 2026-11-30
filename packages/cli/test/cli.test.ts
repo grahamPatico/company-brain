@@ -415,7 +415,7 @@ describe('learning loop commands', () => {
     expect(before.stderr).toContain('[G5 no orphans] GOAL-0001');
     const out = await ok('handoff', 'alice', '--to', 'bob');
     expect(out).toContain('Handed 1 live record(s) from alice to bob:');
-    expect(await ok('check')).toContain('pass schema, links and gates G1 to G5');
+    expect(await ok('check')).toContain('pass schema, links and gates G1 to G6');
   });
 
   it('REQ-056 brain handoff refuses an unknown target', async () => {
@@ -423,5 +423,96 @@ describe('learning loop commands', () => {
     const result = await brain('handoff', 'alice', '--to', 'mallory');
     expect(result.code).toBe(EXIT.refused);
     expect(result.stderr).toContain('mallory is not listed');
+  });
+});
+
+describe('change propagation commands', () => {
+  async function seedSurfaces(): Promise<void> {
+    await ok('init', '--owner', 'alice');
+    await writeFile(
+      join(cwd, 'ledger/config.yaml'),
+      'owners:\n  - handle: alice\n    wip_cap: 3\n  - handle: bob\n    wip_cap: 3\ndefault_wip_cap: 3\n',
+    );
+    await ok(
+      'new',
+      'fact',
+      '--title',
+      'Lead time is 3 weeks',
+      '--owner',
+      'alice',
+      '--set',
+      'source=supplier email',
+      '--set',
+      'source_date=2026-11-01',
+      '--set',
+      'grade=own_account',
+    );
+    for (const [owner, where] of [
+      ['alice', 'website: shipping page'],
+      ['bob', 'store: ships-in line'],
+    ] as const) {
+      await ok(
+        'new',
+        'surface',
+        '--title',
+        where,
+        '--owner',
+        owner,
+        '--set',
+        `location="${where}"`,
+        '--set',
+        'cites=[FACT-0001]',
+        '--set',
+        'verified=2026-11-29',
+      );
+    }
+  }
+
+  it('REQ-062 REQ-063 brain change prints who to tell, and brain impact agrees', async () => {
+    await seedSurfaces();
+    const out = await brain(
+      '--today',
+      '2026-11-30',
+      'change',
+      'FACT-0001',
+      '--title',
+      'Lead time is 8 weeks',
+      '--reason',
+      'supplier notice',
+    );
+    expect(out.code).toBe(EXIT.ok);
+    expect(out.stdout).toContain('Changed FACT-0001 (facts/FACT-0001.md): Lead time is 8 weeks');
+    expect(out.stdout).toContain('Tell:\n  alice: SURF-0001\n  bob: SURF-0002');
+    const check = await brain('--today', '2026-11-30', 'check');
+    expect(check.code).toBe(EXIT.refused);
+    expect(check.stderr).toContain('[G6 in sync] SURF-0002');
+    const impact = await brain('--today', '2026-11-30', 'impact', 'FACT-0001');
+    expect(impact.stdout).toContain('OUT OF SYNC 0 day(s)');
+  });
+
+  it('REQ-064 REQ-065 REQ-066 brain verify clears G6, timeline shows it, metrics records it', async () => {
+    await seedSurfaces();
+    await brain(
+      '--today',
+      '2026-11-30',
+      'change',
+      'FACT-0001',
+      '--title',
+      'Lead time is 8 weeks',
+      '--reason',
+      'supplier notice',
+    );
+    expect((await brain('--today', '2026-12-01', 'metrics', '--record')).stdout).toContain(
+      '2 out of sync, oldest 1 day(s)',
+    );
+    await brain('--today', '2026-12-02', 'verify', 'SURF-0001');
+    await brain('--today', '2026-12-02', 'verify', 'SURF-0002', '--note', 'listing updated');
+    expect((await brain('--today', '2026-12-02', 'check')).code).toBe(EXIT.ok);
+    await brain('--today', '2026-12-02', 'metrics', '--record');
+    const history = (await brain('metrics', '--history')).stdout;
+    expect(history.split('\n').filter((l) => /^\d{4}/.test(l))).toHaveLength(2);
+    const tl = (await brain('timeline', '--since', '2026-11-30')).stdout;
+    expect(tl).toContain('2026-11-30  FACT-0001  changed    now: Lead time is 8 weeks');
+    expect(tl).toContain('2026-12-02  SURF-0002  verified');
   });
 });
