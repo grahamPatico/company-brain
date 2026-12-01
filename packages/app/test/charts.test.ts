@@ -114,7 +114,9 @@ function accessible(fig: FakeElement): void {
   expect(details?.all('table')).toHaveLength(1);
   for (const a of svg?.all('a') ?? [])
     expect(a.getAttribute('href')).toMatch(/^#r\/[A-Z]+-\d{4,}$/);
-  expect(fig.serialize()).not.toMatch(/https?:\/\/(?!www\.w3\.org\/2000\/svg)/);
+  // The only URL a chart may carry is the SVG namespace name, which is never requested.
+  const urls = fig.serialize().match(/https?:\/\/[^\s"'<>]+/g) ?? [];
+  for (const url of urls) expect(url).toBe('http://www.w3.org/2000/svg');
 }
 
 // ---------- a ledger with something to draw ----------
