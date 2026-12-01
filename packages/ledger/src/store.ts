@@ -214,7 +214,7 @@ export type LedgerConfig = z.infer<typeof configSchema>;
 
 /**
  * Which rule a problem breaks. G1 to G3 are the Phase 1 gates; G4 and G5 are SPEC-0003; G6 is
- * SPEC-0004. `fresh`, `clock` and `scope` are the date warnings of SPEC-0016 and have no G number.
+ * SPEC-0004 and G7 is SPEC-0024. `fresh`, `clock` and `scope` are the date warnings of SPEC-0016 and have no G number.
  * `proof` is the checker proof check of SPEC-0018 (REQ-293).
  */
 export type IssueGate =
@@ -224,6 +224,7 @@ export type IssueGate =
   | 'G4'
   | 'G5'
   | 'G6'
+  | 'G7'
   | 'schema'
   | 'link'
   | 'config'

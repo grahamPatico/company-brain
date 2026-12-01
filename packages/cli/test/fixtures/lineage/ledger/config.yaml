@@ -1,0 +1,8 @@
+owners:
+  - handle: alice
+    wip_cap: 3
+  - handle: bob
+    wip_cap: 3
+  - handle: cy
+    wip_cap: 3
+default_wip_cap: 3

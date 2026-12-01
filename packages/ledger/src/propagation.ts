@@ -7,12 +7,15 @@ import {
   isLive,
   resolveOwner,
   staleCites,
+  upstreamLine,
   wipCapFor,
   type StaleCite,
 } from './gates.js';
 import { repeatReport } from './learning.js';
+import { downstreamOf, type DependentRow, type DownstreamSurfaceRow } from './lineage.js';
 import {
   GateError,
+  gateChange,
   oneLine,
   requireBase,
   todayIso,
@@ -72,8 +75,18 @@ export interface ImpactRow {
 export interface Impact {
   fact: string;
   surfaces: ImpactRow[];
-  /** Out-of-sync surfaces grouped by the person who must update them: who to tell. */
-  notify: { person: string; surfaces: string[] }[];
+  /**
+   * Who to tell: out-of-sync surfaces citing the fact, and out-of-sync facts that depend on it
+   * directly (SPEC-0024, REQ-457), grouped by the person who must update them. `facts` is set only
+   * when that person has some.
+   */
+  notify: { person: string; surfaces: string[]; facts?: string[] }[];
+  /** Current facts that depend on this one, directly or through other facts (REQ-457). */
+  dependents: DependentRow[];
+  /** Active surfaces citing a dependent fact and not this one. */
+  downstreamSurfaces: DownstreamSurfaceRow[];
+  /** True when the dependency walk stopped at its limit and the lists are incomplete. */
+  truncated: boolean;
 }
 
 function isSurface(record: LedgerRecord): record is LedgerRecord<Surface> {
@@ -101,16 +114,40 @@ export function impactOf(ledger: Ledger, factId: string, today: string = todayIs
       };
     })
     .sort((a, b) => a.person.localeCompare(b.person) || a.id.localeCompare(b.id));
-  const byPerson = new Map<string, string[]>();
+  const byPerson = new Map<string, { surfaces: string[]; facts: string[] }>();
+  const entry = (person: string): { surfaces: string[]; facts: string[] } => {
+    const found = byPerson.get(person) ?? { surfaces: [], facts: [] };
+    byPerson.set(person, found);
+    return found;
+  };
   for (const row of surfaces) {
-    if (row.inSync) continue;
-    byPerson.set(row.person, [...(byPerson.get(row.person) ?? []), row.id]);
+    if (!row.inSync) entry(row.person).surfaces.push(row.id);
+  }
+  const { dependents, downstreamSurfaces, truncated } = downstreamOf(ledger, factId, today);
+  for (const row of dependents) {
+    if (row.direct && !row.inSync) entry(row.person).facts.push(row.id);
   }
   return {
     fact: factId,
     surfaces,
-    notify: [...byPerson.entries()].map(([person, ids]) => ({ person, surfaces: ids })),
+    notify: [...byPerson.entries()].map(([person, ids]) => ({
+      person,
+      surfaces: ids.surfaces,
+      ...(ids.facts.length > 0 ? { facts: ids.facts } : {}),
+    })),
+    dependents,
+    downstreamSurfaces,
+    truncated,
   };
+}
+
+/** The `Upstream:` lines for a fact's `depends_on`, one per upstream fact found (REQ-455). */
+function upstreamLines(ledger: Ledger, deps: readonly string[] | undefined): string {
+  const lines = (deps ?? []).flatMap((dep) => {
+    const up = ledger.records.find((r) => r.id === dep);
+    return up?.data.type === 'fact' ? [upstreamLine(up.data)] : [];
+  });
+  return lines.length > 0 ? `\n${lines.join('\n')}` : '';
 }
 
 export interface ChangeInput {
@@ -186,8 +223,14 @@ export async function changeFact(
     oldValue !== undefined && oldValue !== newValue
       ? `\nWas value: ${oldValue}\nNow value: ${newValue ?? '(none)'}`
       : '';
-  const section = `## Changed ${today}\n\nWas: ${fact.data.title}\nNow: ${title}${valueLines}\nReason: ${reason}`;
+  // REQ-456: a fact with depends_on records the version of each upstream fact it was changed against.
+  const upstream = upstreamLines(ledger, (checked.data as Fact).depends_on);
+  const section = `## Changed ${today}\n\nWas: ${fact.data.title}\nNow: ${title}${valueLines}\nReason: ${reason}${upstream}`;
   const body = appendSection(fact.body, section);
+  // REQ-456: a change that adds a link or G7 problem to the fact itself (a missing or retired
+  // upstream fact, a cycle) is refused. Problems it causes on dependents never block it (REQ-454).
+  const blocking = gateChange(ledger, checked.data, body);
+  if (blocking.length > 0) throw new GateError(`refused to change ${id}`, blocking);
   const file = await save(root, checked.data, body);
   const after = await loadLedger(root);
   return {
@@ -242,7 +285,22 @@ export async function verifyFact(
   const fact = record as LedgerRecord<Fact>;
   if (fact.data.status !== 'current')
     throw new GateError(`${id} is retired; only a current fact can be verified`);
-  const section = `## Verified ${today}\n\nStill holds: ${fact.data.title}${oneLine(note) ? `\nNote: ${oneLine(note)}` : ''}`;
+  // SPEC-0024, REQ-455: a fact cannot be confirmed against an upstream fact that is gone.
+  for (const dep of fact.data.depends_on ?? []) {
+    const up = ledger.records.find((r) => r.id === dep);
+    if (up?.data.type !== 'fact') {
+      throw new GateError(
+        `${id} depends on ${dep}, which ${up ? `is a ${up.type}, not a fact` : 'does not exist'}; fix depends_on before verifying it`,
+      );
+    }
+    if (up.data.status === 'retired') {
+      throw new GateError(
+        `${id} depends on ${dep}, which is retired; remove or replace it in depends_on, or retire ${id}`,
+      );
+    }
+  }
+  const upstream = upstreamLines(ledger, fact.data.depends_on);
+  const section = `## Verified ${today}\n\nStill holds: ${fact.data.title}${oneLine(note) ? `\nNote: ${oneLine(note)}` : ''}${upstream}`;
   const data: Fact = { ...fact.data, verified: today };
   const file = await save(root, data, appendSection(fact.body, section));
   return { id, file, path: join(root, file), data };

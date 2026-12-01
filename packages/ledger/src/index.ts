@@ -23,3 +23,4 @@ export * from './retro.js';
 export * from './runs.js';
 export * from './imports.js';
 export * from './import-run.js';
+export * from './lineage.js';

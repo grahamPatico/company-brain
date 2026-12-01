@@ -19,6 +19,7 @@ export const GATE_NAMES = {
   G4: 'fix in place',
   G5: 'no orphans',
   G6: 'in sync',
+  G7: 'upstream in sync',
   schema: 'schema',
   link: 'broken link',
   config: 'config',
@@ -360,7 +361,199 @@ export function checkLinks(ledger: Ledger): Issue[] {
     }
   }
   issues.push(...checkRenderOutputs(ledger));
+  issues.push(...checkDependsOn(ledger));
   return issues;
+}
+
+/** The longest chain of `depends_on` links allowed, counted in links (SPEC-0024, REQ-452). */
+export const MAX_DEPENDS_ON_LINKS = 10;
+
+function isFactRecord(record: LedgerRecord): record is LedgerRecord<Fact> {
+  return record.data.type === 'fact';
+}
+
+interface Longest {
+  len: number;
+  next?: string;
+}
+
+/**
+ * REQ-452: every `depends_on` target exists and is a fact; no cycle of `depends_on` links; no
+ * chain longer than 10 links. A cycle or an over-long chain is reported on every fact on it, so
+ * `gateChange` refuses whichever write makes it.
+ */
+function checkDependsOn(ledger: Ledger): Issue[] {
+  const byId = new Map(ledger.records.map((r) => [r.id, r]));
+  const facts = ledger.records.filter(isFactRecord);
+  const issues: Issue[] = [];
+  const edges = new Map<string, string[]>();
+  for (const record of facts) {
+    const good: string[] = [];
+    for (const target of record.data.depends_on ?? []) {
+      const found = byId.get(target);
+      if (found?.type === 'fact') {
+        good.push(target);
+        continue;
+      }
+      issues.push({
+        gate: 'link',
+        id: record.id,
+        file: record.file,
+        message: found
+          ? `depends_on lists ${target}, which is a ${found.type}, not a fact`
+          : `depends_on lists ${target}, which does not exist`,
+      });
+    }
+    edges.set(record.id, good.sort());
+  }
+  const inCycle = cycleMembers(edges);
+  for (const record of facts) {
+    if (!inCycle.has(record.id)) continue;
+    issues.push({
+      gate: 'link',
+      id: record.id,
+      file: record.file,
+      message: `depends_on makes a cycle: ${cyclePath(edges, record.id, inCycle).join(' -> ')}; a fact cannot rely on itself`,
+    });
+  }
+  // The longest chain through each fact, counted in links, on the part of the graph with no cycle.
+  const dependents = new Map<string, string[]>();
+  for (const [id, deps] of edges) {
+    if (inCycle.has(id)) continue;
+    for (const dep of deps) {
+      if (!inCycle.has(dep)) dependents.set(dep, [...(dependents.get(dep) ?? []), id]);
+    }
+  }
+  const down = new Map<string, Longest>();
+  const up = new Map<string, Longest>();
+  const longest = (
+    start: string,
+    next: (id: string) => readonly string[],
+    memo: Map<string, Longest>,
+  ): number => {
+    // Iterative post-order walk, so a long hand-written chain cannot overflow the stack.
+    const work: { id: string; done: boolean }[] = [{ id: start, done: false }];
+    while (work.length > 0) {
+      const frame = work.pop();
+      if (frame === undefined) break;
+      if (memo.has(frame.id) && !frame.done) continue;
+      if (!frame.done) {
+        memo.set(frame.id, { len: 0 }); // a placeholder; also guards a cycle the check missed
+        work.push({ id: frame.id, done: true });
+        for (const n of next(frame.id)) if (!memo.has(n)) work.push({ id: n, done: false });
+        continue;
+      }
+      let best: Longest = { len: 0 };
+      for (const n of next(frame.id)) {
+        const len = (memo.get(n)?.len ?? 0) + 1;
+        if (len > best.len) best = { len, next: n };
+      }
+      memo.set(frame.id, best);
+    }
+    return memo.get(start)?.len ?? 0;
+  };
+  const upstream = (id: string): readonly string[] => edges.get(id) ?? [];
+  const downstream = (id: string): readonly string[] => dependents.get(id) ?? [];
+  for (const record of facts) {
+    if (inCycle.has(record.id)) continue;
+    const total = longest(record.id, upstream, down) + longest(record.id, downstream, up);
+    if (total <= MAX_DEPENDS_ON_LINKS) continue;
+    const walk = (memo: Map<string, Longest>): string[] => {
+      const out: string[] = [];
+      let at = memo.get(record.id)?.next;
+      while (at !== undefined && out.length <= total) {
+        out.push(at);
+        at = memo.get(at)?.next;
+      }
+      return out;
+    };
+    const chain = [...walk(up).reverse(), record.id, ...walk(down)];
+    issues.push({
+      gate: 'link',
+      id: record.id,
+      file: record.file,
+      message: `is on a depends_on chain of ${String(total)} links, over the limit of ${String(MAX_DEPENDS_ON_LINKS)}: ${chain.join(' -> ')}`,
+    });
+  }
+  return issues;
+}
+
+/** The ids that sit on a cycle of the graph (Tarjan's strongly connected components). */
+function cycleMembers(edges: ReadonlyMap<string, readonly string[]>): Set<string> {
+  const index = new Map<string, number>();
+  const low = new Map<string, number>();
+  const onStack = new Set<string>();
+  const stack: string[] = [];
+  const out = new Set<string>();
+  let counter = 0;
+  const enter = (id: string): void => {
+    index.set(id, counter);
+    low.set(id, counter++);
+    stack.push(id);
+    onStack.add(id);
+  };
+  for (const start of [...edges.keys()].sort()) {
+    if (index.has(start)) continue;
+    // Iterative depth-first search, so a long hand-written chain cannot overflow the stack.
+    const work: { id: string; i: number }[] = [{ id: start, i: 0 }];
+    enter(start);
+    while (work.length > 0) {
+      const frame = work[work.length - 1];
+      if (frame === undefined) break;
+      const next = edges.get(frame.id) ?? [];
+      if (frame.i < next.length) {
+        const n = next[frame.i++] ?? '';
+        if (!index.has(n)) {
+          enter(n);
+          work.push({ id: n, i: 0 });
+        } else if (onStack.has(n)) {
+          low.set(frame.id, Math.min(low.get(frame.id) ?? 0, index.get(n) ?? 0));
+        }
+        continue;
+      }
+      work.pop();
+      const parent = work[work.length - 1];
+      if (parent) low.set(parent.id, Math.min(low.get(parent.id) ?? 0, low.get(frame.id) ?? 0));
+      if (low.get(frame.id) === index.get(frame.id)) {
+        const component: string[] = [];
+        for (;;) {
+          const id = stack.pop();
+          if (id === undefined) break;
+          onStack.delete(id);
+          component.push(id);
+          if (id === frame.id) break;
+        }
+        if (component.length > 1) for (const c of component) out.add(c);
+      }
+    }
+  }
+  return out;
+}
+
+/** The shortest cycle from `start` back to itself among the cycle members, as a list of ids. */
+function cyclePath(
+  edges: ReadonlyMap<string, readonly string[]>,
+  start: string,
+  inCycle: ReadonlySet<string>,
+): string[] {
+  const prev = new Map<string, string>();
+  const queue = [start];
+  // A for-of over an array also visits what is pushed to it during the loop.
+  for (const at of queue) {
+    for (const n of edges.get(at) ?? []) {
+      if (!inCycle.has(n)) continue;
+      if (n === start) {
+        const path = [at];
+        for (let p = prev.get(at); p !== undefined; p = prev.get(p)) path.push(p);
+        return [...path.reverse(), start];
+      }
+      if (!prev.has(n)) {
+        prev.set(n, at);
+        queue.push(n);
+      }
+    }
+  }
+  return [start, start];
 }
 
 /** The folder rendered outputs are written under: the folder that holds the ledger (REQ-339). */
@@ -646,6 +839,111 @@ export function checkInSync(ledger: Ledger, today?: string): Issue[] {
   return issues;
 }
 
+/** The fact fields an `Upstream:` line covers: the SPEC-0020 fingerprint without `verified`. */
+const UPSTREAM_FIELDS = ['title', 'value', 'source', 'source_date', 'updated'] as const;
+
+/**
+ * A short digest of an upstream fact (SPEC-0024, REQ-453). Unlike `factFingerprint` it leaves out
+ * `verified`, so confirming an upstream fact never puts its dependents out of sync.
+ */
+export function upstreamFingerprint(fact: Fact): string {
+  const fields = UPSTREAM_FIELDS.map((k) => fact[k] ?? null);
+  return createHash('sha256').update(JSON.stringify(fields), 'utf8').digest('hex').slice(0, 16);
+}
+
+/** The `Upstream:` line `brain change` and `brain verify` write for one upstream fact (REQ-455). */
+export function upstreamLine(fact: Fact): string {
+  return `Upstream: ${fact.id} (updated ${fact.updated}, fingerprint ${upstreamFingerprint(fact)})`;
+}
+
+const TRAIL_SECTION_RE = /^## (Changed|Verified) (\d{4}-\d{2}-\d{2})[ \t]*$/gm;
+const UPSTREAM_LINE_RE =
+  /^Upstream: (FACT-\d{4,}) \(updated \d{4}-\d{2}-\d{2}, fingerprint ([0-9a-f]{16})\)[ \t]*$/gm;
+
+/**
+ * The `Upstream:` fingerprints of a fact's last `Changed` or `Verified` section dated `date`, or
+ * undefined when there is no such section or it has no `Upstream:` line (REQ-453).
+ */
+export function upstreamOn(body: string, date: string): Map<string, string> | undefined {
+  const text = body.replace(/\r\n?/g, '\n');
+  let last: RegExpExecArray | undefined;
+  for (const m of text.matchAll(TRAIL_SECTION_RE)) if (m[2] === date) last = m;
+  if (last === undefined) return undefined;
+  const start = last.index + last[0].length;
+  const next = text.slice(start).search(/^## /m);
+  const section = next === -1 ? text.slice(start) : text.slice(start, start + next);
+  const out = new Map<string, string>();
+  for (const m of section.matchAll(UPSTREAM_LINE_RE)) {
+    if (m[1] !== undefined && m[2] !== undefined) out.set(m[1], m[2]);
+  }
+  return out.size > 0 ? out : undefined;
+}
+
+/** The day a fact was last changed or confirmed: the later of `updated` and `verified`. */
+export function checkedOn(fact: Fact): string {
+  return fact.verified !== undefined && fact.verified > fact.updated ? fact.verified : fact.updated;
+}
+
+/** One upstream fact a dependent fact is out of sync with (G7). */
+export interface StaleDep {
+  fact: string;
+  /** The upstream fact's `updated` date, or undefined when it is retired. */
+  changed?: string;
+  retired: boolean;
+}
+
+/**
+ * The direct upstream facts a fact is out of sync with (SPEC-0024, REQ-453): retired, changed
+ * after the fact was last changed or verified, or changed that same day with a fingerprint the
+ * fact's `Upstream:` lines do not record. A missing target is a `link` problem, not listed here.
+ */
+export function staleDeps(ledger: Ledger, fact: LedgerRecord<Fact>): StaleDep[] {
+  const out: StaleDep[] = [];
+  const deps = fact.data.depends_on ?? [];
+  if (deps.length === 0) return out;
+  const since = checkedOn(fact.data);
+  let recorded: Map<string, string> | undefined;
+  let read = false;
+  for (const id of deps) {
+    const up = ledger.records.find((r) => r.id === id);
+    if (up === undefined || !isFactRecord(up)) continue;
+    if (up.data.status === 'retired') out.push({ fact: id, retired: true });
+    else if (up.data.updated > since) {
+      out.push({ fact: id, changed: up.data.updated, retired: false });
+    } else if (up.data.updated === since) {
+      if (!read) {
+        recorded = upstreamOn(fact.body, since);
+        read = true;
+      }
+      // No Upstream line that day (a hand-written record): the dates alone decide, and they match.
+      if (recorded !== undefined && recorded.get(id) !== upstreamFingerprint(up.data)) {
+        out.push({ fact: id, changed: up.data.updated, retired: false });
+      }
+    }
+  }
+  return out;
+}
+
+/** G7 upstream in sync: a current fact matches the current version of every fact it depends on. */
+export function checkUpstreamInSync(ledger: Ledger, today?: string): Issue[] {
+  const issues: Issue[] = [];
+  for (const record of ledger.records) {
+    if (!isFactRecord(record) || record.data.status !== 'current') continue;
+    for (const stale of staleDeps(ledger, record)) {
+      const days =
+        today !== undefined && stale.changed !== undefined
+          ? ` (${String(Math.max(0, daysBetween(stale.changed, today)))} days out of sync)`
+          : '';
+      const message =
+        stale.changed === undefined
+          ? `upstream fact ${stale.fact} is retired; remove or replace it in depends_on, or retire ${record.id}`
+          : `upstream fact ${stale.fact} changed on ${stale.changed}, after ${record.id} was last changed or verified (${checkedOn(record.data)})${days}; run "brain change ${record.id}" if it changed, or "brain verify ${record.id}" if it still holds`;
+      issues.push({ gate: 'G7', id: record.id, file: record.file, message });
+    }
+  }
+  return issues;
+}
+
 /**
  * The checker proof check (SPEC-0018, REQ-293), with the mode on only: a work item checked by
  * proof that has started needs a done test, and one that is done needs proof on record.
@@ -672,7 +970,7 @@ export function checkProof(ledger: Ledger): Issue[] {
   return issues;
 }
 
-/** Run every check over a loaded ledger: load problems, schema, links, gates G1 to G6 and step rules. */
+/** Run every check over a loaded ledger: load problems, schema, links, gates G1 to G7 and step rules. */
 export function checkLedger(ledger: Ledger, today?: string): Issue[] {
   return [
     ...ledger.loadIssues,
@@ -684,6 +982,7 @@ export function checkLedger(ledger: Ledger, today?: string): Issue[] {
     ...checkFixInPlace(ledger),
     ...checkNoOrphans(ledger),
     ...checkInSync(ledger, today),
+    ...checkUpstreamInSync(ledger, today),
     ...checkSteps(ledger),
     ...checkProof(ledger),
   ];

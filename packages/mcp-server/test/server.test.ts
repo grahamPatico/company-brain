@@ -110,6 +110,17 @@ describe('mcp server', () => {
     expect(resources.map((r) => r.uri)).toEqual([CONTEXT_URI, DIGEST_URI]);
   });
 
+  it('REQ-460 SPEC-0024 adds no tool and no resource: no trace, no verify', async () => {
+    const { tools } = await client.listTools();
+    expect(tools.map((t) => t.name).sort()).toEqual([
+      'ledger_get',
+      'ledger_propose',
+      'ledger_query',
+    ]);
+    const { resources } = await client.listResources();
+    expect(resources.map((r) => r.uri)).toEqual([CONTEXT_URI, DIGEST_URI]);
+  });
+
   it('REQ-148 exposes the context brief as a resource, with no new tool', async () => {
     const { resources } = await client.listResources();
     // SPEC-0017 (REQ-283) added the read-only digest beside it.

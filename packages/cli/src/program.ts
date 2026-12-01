@@ -87,6 +87,12 @@ import {
   readRuns,
   runCosts,
   formatRunCosts,
+  traceFact,
+  type SourceHop,
+  type Trace,
+  type TraceDownNode,
+  type TraceSurface,
+  type TraceUpNode,
 } from '@company-brain/ledger';
 import { formatGuard, GuardUsageError, runGuard } from './guard.js';
 import { brainRun, brainRuns, type SignalSource } from './runner.js';
@@ -534,11 +540,8 @@ export function createProgram(context: RunContext = {}): Command {
     });
 
   const printImpact = (impact: Impact): void => {
-    if (impact.surfaces.length === 0) {
-      println(`No active surface cites ${impact.fact}.`);
-      return;
-    }
-    println(`${String(impact.surfaces.length)} surface(s) cite ${impact.fact}:`);
+    if (impact.surfaces.length === 0) println(`No active surface cites ${impact.fact}.`);
+    else println(`${String(impact.surfaces.length)} surface(s) cite ${impact.fact}:`);
     for (const row of impact.surfaces) {
       const state = row.inSync ? 'in sync' : `OUT OF SYNC ${String(row.daysOutOfSync)} day(s)`;
       // REQ-347: a rendered surface is brought back in sync by brain render.
@@ -552,10 +555,115 @@ export function createProgram(context: RunContext = {}): Command {
         `  ${row.id}  ${state.padEnd(22)} ${row.person.padEnd(14)} ${oneLine(row.location)}${hint}`,
       );
     }
+    // SPEC-0024 (REQ-459): facts that depend on this one, and the surfaces that cite them.
+    if (impact.dependents.length > 0) {
+      println(`${String(impact.dependents.length)} fact(s) depend on ${impact.fact}:`);
+      for (const row of impact.dependents) {
+        const state = !row.inSync
+          ? `OUT OF SYNC ${String(row.daysOutOfSync)} day(s)`
+          : row.direct
+            ? 'in sync'
+            : 'at risk';
+        const path = row.direct ? 'direct' : `via ${row.via.join(' -> ')}`;
+        const value = row.value === undefined ? '' : ` (value: ${oneLine(row.value)})`;
+        println(
+          `  ${row.id}  ${state.padEnd(22)} ${row.person.padEnd(14)} ${path}  "${oneLine(row.title)}"${value}`,
+        );
+      }
+    }
+    if (impact.downstreamSurfaces.length > 0) {
+      println('Downstream surfaces (they cite a dependent fact):');
+      for (const row of impact.downstreamSurfaces) {
+        const state = row.inSync ? 'at risk' : `OUT OF SYNC ${String(row.daysOutOfSync)} day(s)`;
+        println(
+          `  ${row.id}  ${state.padEnd(22)} ${row.person.padEnd(14)} via ${row.via.join(' -> ')}  ${oneLine(row.location)}`,
+        );
+      }
+    }
+    if (impact.truncated) {
+      println('The dependency walk stopped at its limit; these lists are incomplete.');
+    }
+    if (impact.dependents.some((d) => d.direct && !d.inSync)) {
+      println(
+        'Each fact out of sync: its owner runs "brain change <id>" if it changed, or "brain verify <id>" if it still holds.',
+      );
+    }
     if (impact.notify.length > 0) {
       println('Tell:');
-      for (const n of impact.notify) println(`  ${n.person}: ${n.surfaces.join(', ')}`);
+      for (const n of impact.notify) {
+        println(`  ${n.person}: ${[...n.surfaces, ...(n.facts ?? [])].join(', ')}`);
+      }
     }
+  };
+
+  const printTrace = (trace: Trace): void => {
+    const f = trace.fact;
+    println(`${f.id}  ${oneLine(f.title)}`);
+    println(
+      `  status: ${f.status}  grade: ${f.grade}  owner: ${oneLine(f.owner)}${f.value === undefined ? '' : `  value: ${oneLine(f.value)}`}`,
+    );
+    const sync =
+      f.status !== 'current'
+        ? 'not checked (retired)'
+        : trace.inSync
+          ? 'in sync'
+          : `OUT OF SYNC (G7: ${trace.stale.map((s) => s.fact).join(', ')})`;
+    println(`  updated: ${f.updated}  verified: ${f.verified ?? 'never'}  sync: ${sync}`);
+    println();
+    println('Sources:');
+    println(`  summary: ${oneLine(f.source)} (${f.source_date})`);
+    const hop = (h: SourceHop, depth: number): void => {
+      const pad = '  '.repeat(depth + 1);
+      const date = h.date === undefined ? '' : ` (${h.date})`;
+      const note = h.note === undefined ? '' : ` [${oneLine(h.note)}]`;
+      println(`${pad}${depth === 0 ? '- ' : 'via '}${oneLine(h.ref)}${date}${note}`);
+      if (h.via !== undefined) hop(h.via, depth + 1);
+    };
+    for (const h of f.sources ?? []) hop(h, 0);
+    println();
+    println('Upstream (depends_on):');
+    if (trace.upstream.length === 0) println('  none');
+    const up = (nodes: TraceUpNode[], depth: number): void => {
+      for (const n of nodes) {
+        const pad = '  '.repeat(depth + 1);
+        if (!n.exists) {
+          println(`${pad}- ${n.id}  MISSING (not a fact in this ledger)`);
+          continue;
+        }
+        const value = n.value === undefined ? '' : `value: ${oneLine(n.value)}, `;
+        const state = n.status === 'retired' ? 'RETIRED' : n.inSync ? 'in sync' : 'STALE';
+        const repeat =
+          n.repeat === 'cycle' ? '  (cycle)' : n.repeat === 'shown' ? '  (shown above)' : '';
+        println(
+          `${pad}- ${n.id}  ${oneLine(n.title ?? '')}  [${value}updated: ${n.updated ?? '?'}]  ${state}${repeat}`,
+        );
+        up(n.upstream, depth + 1);
+      }
+    };
+    up(trace.upstream, 0);
+    println();
+    println('Downstream:');
+    if (trace.surfaces.length === 0 && trace.downstream.length === 0) println('  none');
+    const surf = (s: TraceSurface, depth: number): void => {
+      const rendered = s.rendered === undefined ? '' : `, rendered: ${s.rendered}`;
+      println(
+        `${'  '.repeat(depth + 1)}- ${s.id}  ${oneLine(s.location)}  (owner: ${oneLine(s.owner)}, verified: ${s.verified}${rendered})  ${s.inSync ? 'in sync' : 'OUT OF SYNC'}`,
+      );
+    };
+    for (const s of trace.surfaces) surf(s, 0);
+    const down = (nodes: TraceDownNode[], depth: number): void => {
+      for (const n of nodes) {
+        const value = n.value === undefined ? '' : `, value: ${oneLine(n.value)}`;
+        const repeat = n.repeat === 'shown' ? '  (shown above)' : '';
+        println(
+          `${'  '.repeat(depth + 1)}- ${n.id}  ${oneLine(n.title)}  (owner: ${oneLine(n.owner)}${value})  ${n.inSync ? 'in sync' : 'OUT OF SYNC'}${repeat}`,
+        );
+        for (const s of n.surfaces) surf(s, depth + 1);
+        down(n.downstream, depth + 1);
+      }
+    };
+    down(trace.downstream, 0);
+    if (trace.truncated) println('The walk stopped at its limit; the trees are incomplete.');
   };
 
   program
@@ -758,6 +866,31 @@ export function createProgram(context: RunContext = {}): Command {
       const impact = impactOf(await loadLedger(root), id, options.today ?? todayIso());
       if (opts.json) println(JSON.stringify(impact, null, 2));
       else printImpact(impact);
+    });
+
+  program
+    .command('trace')
+    .description(
+      "show a fact's source chain, the facts it depends on and what depends on it; writes nothing",
+    )
+    .argument('<id>', 'FACT id')
+    .option('--json', 'print JSON')
+    .action(async (id: string, opts: { json?: boolean }) => {
+      const { root } = globals();
+      const ledger = await loadLedger(root);
+      const trace = traceFact(ledger, id);
+      if (trace === undefined) {
+        // SPEC-0024 (REQ-458): exit 1 for anything that is not a loaded fact.
+        const record = findRecord(ledger, id);
+        const why = ledger.invalidIds.includes(id)
+          ? `${id} has schema errors; run "brain check" and fix them first`
+          : record
+            ? `${id} is a ${record.type}, not a fact`
+            : `${oneLine(id)} not found`;
+        throw new GateError(why);
+      }
+      if (opts.json) println(JSON.stringify(trace, null, 2));
+      else printTrace(trace);
     });
 
   program
