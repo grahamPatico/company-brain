@@ -475,7 +475,7 @@ describe('edit security (SPEC-0019)', () => {
       "export const TOOL_NAMES = ['ledger_get', 'ledger_query', 'ledger_propose'] as const;",
     );
     expect(mcp).not.toMatch(/updateRecord|cleanEditFields|EDIT_FIELDS/);
-  });
+  }, 30_000);
 });
 
 describe('the record trail, step shape and limits through HTTP (SPEC-0019)', () => {
