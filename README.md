@@ -2,7 +2,9 @@
 
 An open-source control plane for company knowledge. One ledger, one tracker, every agent.
 
-company-brain keeps a company's goals, work, plans, facts and decisions as plain Markdown files in git, and puts a small harness in front of them that people and AI agents must go through to change anything. On top sits **the workspace**: a local web app that feels like a calm, Notion-style home for the day, where every piece of recurring work (the weekly blog post, the monthly newsletter) has one owner and a next date you can see.
+company-brain keeps a company's facts, goals, work, specs and decisions as plain Markdown files in one git repository, and gives people and AI agents one tool, `brain`, to change them. The tool refuses changes that break the company's own rules. Everything else (boards, reviews, the website's shipping line) is treated as a copy of that one record, so it can be checked against it.
+
+On top sits **the workspace**: a local web app that feels like a calm, Notion-style home for the day, where every piece of recurring work (the weekly blog post, the monthly newsletter) has one owner and a next date you can see.
 
 Think of it like [T3 Code](https://github.com/pingdotgg/t3code) for company knowledge: a local, open-source place to steer work that agents and people share, without handing your records to another SaaS. Rent the intelligence, own the context.
 
@@ -76,34 +78,107 @@ CI builds the site and keeps `site/` as a build artifact. The site is not publis
 
 The rules between them are in the [open core pledge](docs/open-core.md) (its decision record is proposed, not yet accepted), [SPEC-0013](docs/specs/open-core.md) (draft) and the [open core guide](docs/guide/open-core-and-plans.md). No price is set.
 
-## Why
+## How it works
 
-Two essays motivate the design: "Motion is not progress" and "Rhythm beats heroics". The short version: AI agents make teams busier, not further. Copies of the same fact drift apart, nobody knows which page is current, projects are started and quietly left undone, and work grows past what was asked. The habits that help (an owner, a written purpose, a cap on work in progress, an exit agreed in advance, a weekly review) are usually kept as conventions, and conventions decay. This project puts those rules in software.
+Four ideas, in order.
 
-The full design is in [docs/design/outline.md](docs/design/outline.md).
+**1. Every fact has one home.** Each goal, work item, spec, fact and decision is one Markdown file with a short block of labeled fields at the top. "Supplier lead time is 4 weeks" lives in `ledger/facts/FACT-0001.md`, with an owner, a source and the date it was last true. Git keeps every version and who made it.
 
-**What a simulation added.** Eleven simulated companies run for five years on bank accounts, QuickBooks, Drive and spreadsheets showed one failure above the rest: 81% of problems repeated an earlier one, and carrying rules forward in notes barely changed that (81.5% to 80.9%). Two thirds of people left with no handoff. The proposed answer, a learning loop that counts repeats, closes a miss only on a check that runs, and owns records by role, is in [docs/research/company-sim.md](docs/research/company-sim.md) and [SPEC-0003](docs/specs/learning-loop.md). The numbers are simulated, so they are a hypothesis for design partners to test.
+**2. Copies are registered.** A *surface* is any place outside the ledger that repeats a fact: the store's product page, the shipping policy, a support macro, a sales deck, a README. Each surface is a record that says where it is, who owns it and which facts it cites. Now the ledger knows every copy.
+
+**3. Changes go through `brain`, and gates check them.** People use the `brain` command; agents use the MCP server, which can read and propose but never approve. Gates are rules enforced in code, not in anyone's instructions:
+
+| Gate | Rule | State |
+|---|---|---|
+| G1 one owner | Every record has one named owner. | Built |
+| G2 spec first | Work cannot start or finish without an approved spec saying what it is for and how done is tested. | Built |
+| G3 WIP cap | Nobody has more active work than their stated cap. | Built |
+| G4 fix in place | A mistake (a "miss") closes only when a check now runs where it happened. A note is not a fix. | Draft pull request |
+| G5 no orphans | Nothing live is owned by someone who has left. Records can be owned by a role. | Draft pull request |
+| G6 in sync | A surface fails when a fact it cites changed after the surface was last checked. | Draft pull request |
+
+**4. Everything else is a view, and the views measure.** `brain check` lists every broken rule. `brain impact`, `brain timeline` and `brain metrics` show who must update what, what changed when, and the trend over time. You can't manage what you can't measure, so the measuring is part of the record, not a separate spreadsheet.
+
+## A worked example: the supplier's lead time changes
+
+This is real output from the commands in this repository, run on a small test ledger with three people (ana, ben and cy). The fact `FACT-0001` says the lead time is 4 weeks, and three surfaces repeat it.
+
+The supplier says it is now 10 weeks. Change the fact in its one home, with a reason:
+
+```text
+$ brain change FACT-0001 --title "Supplier lead time is 10 weeks" --reason "supplier notice, resin shortage"
+Changed FACT-0001 (facts/FACT-0001.md): Supplier lead time is 10 weeks
+3 surface(s) cite FACT-0001:
+  SURF-0002  OUT OF SYNC 0 day(s)   ana            website: shipping policy
+  SURF-0001  OUT OF SYNC 0 day(s)   ben            store: product page, shipping line
+  SURF-0003  OUT OF SYNC 0 day(s)   cy             help desk: macro 14
+Tell:
+  ana: SURF-0002
+  ben: SURF-0001
+  cy: SURF-0003
+```
+
+The old claim and the reason stay in the fact's body. The "Tell" list is who has to update what. Ben updates the store page and records that he checked it:
+
+```text
+$ brain verify SURF-0001
+Verified SURF-0001 (surfaces/SURF-0001.md): status active
+```
+
+Four days later, the weekly review runs the checks. The two copies nobody has fixed fail gate G6, by name, with their age:
+
+```text
+$ brain check
+[G6 in sync] SURF-0002 (surfaces/SURF-0002.md): website: shipping policy: FACT-0001 changed on 2026-11-20, after this surface was verified on 2026-11-02 (4 days out of sync); update it, then run "brain verify SURF-0002"
+[G6 in sync] SURF-0003 (surfaces/SURF-0003.md): help desk: macro 14: FACT-0001 changed on 2026-11-20, after this surface was verified on 2026-11-02 (4 days out of sync); update it, then run "brain verify SURF-0003"
+2 problem(s) in ledger
+
+$ brain metrics
+Metrics for ledger on 2026-11-24
+  work: 0 open, 0 active, 0 overdue
+  surfaces: 3 active, 2 out of sync, oldest 4 day(s)
+  misses: 0 open, repeat rate 0%
+  check problems: G6 2
+```
+
+`brain metrics --record` saves that snapshot to `ledger/metrics.jsonl`, and `brain metrics --history` prints one row per recorded snapshot, so a weekly review sees whether things are getting better. `brain timeline` lists every change and check in date order, which is the answer to "what changed, and when did we fix it".
+
+## A week with company-brain
+
+| When | What | Command |
+|---|---|---|
+| Any time a fact changes | Change it in its one home, with a reason, and tell the owners it lists | `brain change` |
+| When you fix a copy | Record that it now matches | `brain verify` |
+| Daily | See every broken rule | `brain check` |
+| Starting work | Start the next ready item; refused if a gate fails | `brain next` |
+| Someone leaves | Move all their live records in one step | `brain handoff` |
+| Weekly review | Record the numbers, read the trend and the timeline, look at repeated misses | `brain metrics --record`, `brain metrics --history`, `brain timeline --since`, `brain repeats` |
+
+## What simulations showed
+
+Two runs of 11 simulated companies over five years, with a language model playing the staff. The numbers are simulated, so they are hypotheses for design partners to test, not measurements.
+
+- **Notes do not stop repeats.** 81% of problems repeated an earlier one, and carrying rules forward in notes barely moved it (81.5% to 80.9%). That led to G4 and G5. See [docs/research/company-sim.md](docs/research/company-sim.md).
+- **Knowing every copy halves the time a copy is wrong.** With the same people, changes and hours, tracking which surfaces cite which fact cut the average days a surface showed a wrong fact from 166 to 83, and simulated complaints from 577 to 274. `brain check` agreed with the simulation's own count in all 440 company quarters, and a model answered 55 of 55 questions from `brain timeline`, `impact` and `metrics` output alone. See [docs/research/change-propagation-sim.md](docs/research/change-propagation-sim.md).
 
 ## Status
 
-**Phase 0, plus the first slice of Phase 1. The design is untested.** By the evidence grading the design itself uses (tested, measured, own account, worked out), nobody has tested these rules together. The build plan is also the experiment, and results will be published either way.
-
-What exists today:
+**Phase 0, plus the first slice of Phase 1. The design is untested on real teams.** By the evidence grading the design itself uses (tested, measured, own account, worked out), nobody has tested these rules together. The build plan is also the experiment, and results will be published either way.
 
 | Piece | State |
 |---|---|
 | `@company-brain/ledger`: record schemas, front matter read and write, id allocation, gates G1 to G3, validation | Built, Phase 1 slice |
-| Learning loop (SPEC-0003, draft): gates G4 fix in place and G5 no orphans, role owners, `brain repeats`, `brain handoff` | Built in a draft pull request, waiting on spec approval |
-| Change propagation (SPEC-0004, draft): surfaces, gate G6 in sync, `brain change`, `impact`, `verify`, `timeline`, `metrics` | Built in a draft pull request, waiting on spec approval |
-| `@company-brain/cli`: the `brain` command (`init`, `new`, `list`, `next`, `close`, `stop`, `check`) | Built, Phase 1 slice |
+| `@company-brain/cli`: `init`, `new`, `list`, `next`, `close`, `stop`, `check` | Built, Phase 1 slice |
 | `@company-brain/mcp-server`: `ledger_get`, `ledger_query`, `ledger_propose` (read and propose only) | Built, Phase 1 slice |
+| Learning loop ([SPEC-0003](docs/specs/learning-loop.md)): G4, G5, role owners, `brain repeats`, `brain handoff` | Built in a draft pull request, waiting on spec approval |
+| Change propagation ([SPEC-0004](docs/specs/change-propagation.md)): surfaces, G6, `brain change`, `impact`, `verify`, `timeline`, `metrics` | Built in a draft pull request, waiting on spec approval |
+| The ledger site ([SPEC-0005](docs/specs/ledger-site.md)): a generated, read-only website with search, record history and goal KPIs | Spec proposed, not built |
 | Workspace (SPEC-0010, draft): `brain app`, Today, Triage, Routines, Board and the rest; `capture`, `triage`, `plan`, `today`, `routine-done`; the context brief and `ledger://context` | Built in a draft pull request, waiting on spec approval |
 | Agent kit (SPEC-0011, draft): the Claude Code plugin in `plugins/company-brain`, its skills and subagents, and the plan, brief, work, verify, approve, resume loop | Built in a draft pull request, waiting on spec approval |
 | Site and guides (SPEC-0012, draft): `site/index.html`, the guides in `docs/guide`, `scripts/build-docs.mjs` and `scripts/check-docs.mjs` | Built in a draft pull request, waiting on spec approval |
 | Open core (SPEC-0013, draft): the plans and the rules between them, written down; the paid plans themselves are not built | Built in a draft pull request, waiting on spec approval |
 | [`examples/demo/ledger`](examples/demo/ledger): a fictional bike-light company to try the workspace on | Built with the workspace |
 | [`./ledger`](ledger): this project's own tracker, checked in CI with `brain check` | In use |
-| Everything in the roadmap marked planned | Not built |
 
 If something is not in the table above, assume it does not exist yet.
 
@@ -111,7 +186,7 @@ If something is not in the table above, assume it does not exist yet.
 
 ![Architecture: nine layers from connectors to views, with the ledger at the center and gates around it](docs/images/brain-1-architecture.png)
 
-Nine layers sit between outside tools and the people who read the views. The ledger (L3) is the single source of truth. Everything else either feeds it through proposed changes or reads from it. This repository currently implements a thin slice of L3 (the ledger and its gates) and the first command line and MCP surfaces over it. See section 3 of the [outline](docs/design/outline.md) for every layer and interface.
+Nine layers sit between outside tools and the people who read the views. The ledger (L3) is the single source of truth. Everything else either feeds it through proposed changes or reads from it. This repository implements a thin slice of L3 (the ledger and its gates) and the first command line and MCP surfaces over it. See section 3 of the [outline](docs/design/outline.md) for every layer and interface.
 
 ## Quick start
 
@@ -137,15 +212,16 @@ The MCP server exposes the same ledger to agents over stdio. Agents may read and
 
 One Markdown file per record, at `ledger/<folder>/<ID>.md`. YAML front matter between `---` lines, then a Markdown body. Ids are a prefix, a dash and four digits, allocated as the highest existing number plus one.
 
-| Type | Prefix | Folder | Status values |
-|---|---|---|---|
-| goal | GOAL | goals | active, done, stopped |
-| work_item | WI | work | triage, proposed, ready, active, blocked, done, stopped |
-| spec | SPEC | specs | draft, approved, superseded |
-| decision | DEC | decisions | proposed, accepted, superseded |
-| fact | FACT | facts | current, retired |
-| review | REV | reviews | held |
-| miss | MISS | misses | open, closed |
+| Type | Prefix | Folder | What it is | Status values |
+|---|---|---|---|---|
+| goal | GOAL | goals | An outcome with a metric and a date | active, done, stopped |
+| work_item | WI | work | Any piece of work: project, task, ticket or inquiry | triage, proposed, ready, active, blocked, done, stopped |
+| spec | SPEC | specs | What a piece of work is for and how done is tested | draft, approved, superseded |
+| decision | DEC | decisions | A choice and why it was made | proposed, accepted, superseded |
+| fact | FACT | facts | Something true about the company, with a source and an evidence grade | current, retired |
+| surface | SURF | surfaces | A place outside the ledger that repeats facts (draft pull request) | active, retired |
+| review | REV | reviews | A review that was held, and what it found | held |
+| miss | MISS | misses | Something that went wrong, and the check that now stops it | open, closed |
 
 Every record needs `id`, `type`, `title`, `owner`, `status`, `created` and `updated`. Each type adds its own required fields (for example, a work item needs `kind`, `next_action`, `due`, `risk_class` and `checker`). A real example from this project's ledger ([WI-0007](ledger/work/WI-0007.md), body shortened):
 
@@ -173,23 +249,7 @@ budget:
 Planned, not built. Ready, but it cannot go active until it links an approved spec (gate G2).
 ```
 
-Gates in this slice:
-
-- **G1 one owner**: every record has an owner listed in `ledger/config.yaml`.
-- **G2 spec first**: a task or project that is active or done links to an approved spec.
-- **G3 WIP cap**: no owner has more active work items than their stated cap.
-
-Gates proposed in [SPEC-0003](docs/specs/learning-loop.md) (draft, built in a draft pull request):
-
-- **G4 fix in place**: a miss closes only when it names a `check` (`gate:`, `ci:`, `test:` or `form:`) that now runs where the mistake happens. A `rule_change` alone is a note, not a fix. Misses link the earlier miss they repeat with `repeat_of`, and `brain repeats` shows the repeat rate and the longest chains.
-- **G5 no orphans**: an owner in `config.yaml` can have a `left` date. A live record owned or checked by someone who left fails `brain check`, and `brain handoff <from> --to <to>` moves every live record in one step, refusing if it would break a gate. Records can also be owned by a role (`owner: role:finance-lead`), held by one person in `config.yaml`, so a departure is a one-line change.
-
-Proposed in [SPEC-0004](docs/specs/change-propagation.md) (draft, built in a draft pull request):
-
-- **G6 in sync**: a `surface` record names a place outside the ledger that repeats facts (the website's shipping page, a store listing, a policy, a support reply, a README) and the date someone last checked it. When a fact it cites changes, the surface fails `brain check` until it is updated and `brain verify` is run.
-- `brain change FACT-0012 --title "Lead time is 8 weeks" --reason "supplier notice"` rewrites the fact, keeps the old claim in its body, and prints who must update what. `brain impact` shows the same list at any time, `brain timeline` shows every dated change and check, and `brain metrics --record` keeps a snapshot of open, overdue and out-of-sync work in `ledger/metrics.jsonl` so the trend is visible week to week.
-
-The full contract is in [docs/specs/phase-1.md](docs/specs/phase-1.md).
+The full contract is in [docs/specs/phase-1.md](docs/specs/phase-1.md), with additions in [SPEC-0003](docs/specs/learning-loop.md) and [SPEC-0004](docs/specs/change-propagation.md).
 
 ## Roadmap
 
@@ -209,7 +269,7 @@ Planned for the rest of Phase 1, not built yet:
 - Daily digest workflow on a hosted scheduler, with a budget and Run records
 - Adapters for two different agents, and the conformance suite they must pass
 - Commits to the ledger only through the ledger service (protected branch, signed commits, separate agent identity)
-- Generated static board and calendar
+- Generated static board and calendar: now specified as the ledger site ([SPEC-0005](docs/specs/ledger-site.md), draft), a read-only website with a Today page, record history from git, goal KPIs and search
 
 Later phases (connectors, Approval Inbox, web views and the rest) are described in section 8 of the [outline](docs/design/outline.md). The project tracks its own work in [`./ledger`](ledger), starting with [GOAL-0001](ledger/goals/GOAL-0001.md).
 
