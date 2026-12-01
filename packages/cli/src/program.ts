@@ -69,6 +69,7 @@ import {
   prepareReview,
   addDays,
   GATES_NOTE,
+  GATES_NOTE_WITH_SIGNALS,
   RETRO_DEFAULT_DAYS,
   repeatWindows,
   runRetro,
@@ -1840,7 +1841,7 @@ export function createProgram(context: RunContext = {}): Command {
                 belowThreshold: result.belowThreshold,
                 unreadable: result.unreadable,
                 loadProblems: result.loadProblems,
-                gatesNote: GATES_NOTE,
+                gatesNote: result.signals !== undefined ? GATES_NOTE_WITH_SIGNALS : GATES_NOTE,
                 repeatRate: {
                   allTime: { misses: allTime.misses, repeats: allTime.repeats, rate: allTime.rate },
                   last28: windows.last28,
@@ -2305,7 +2306,7 @@ function retroLines(
       `  cannot read: ${oneLine(p.file)} ${oneLine(p.message)}; retro does not see it, and a run without --dry-run writes nothing until it is fixed`,
     );
   }
-  lines.push(GATES_NOTE);
+  lines.push(result.signals !== undefined ? GATES_NOTE_WITH_SIGNALS : GATES_NOTE);
   if (result.signals !== undefined) {
     // SPEC-0027 (REQ-495): refusals are counted with a caveat and never become a finding.
     const byGate = Object.entries(result.signals.gateRefusals);

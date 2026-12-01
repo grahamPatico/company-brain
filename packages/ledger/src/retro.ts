@@ -70,6 +70,10 @@ export const RETRO_HEADING = 'Retro';
 export const GATES_NOTE =
   'Gates: refused gate attempts are not logged, so retro cannot tell which gate catches nothing; a person who wants a gate removed or changed proposes it as a decision.';
 
+/** The gates line for a `--with-signals` run, which does count refusals on this machine (SPEC-0027). */
+export const GATES_NOTE_WITH_SIGNALS =
+  'Gates: refused gate attempts are counted only on this machine, below; retro never proposes changing a gate, and a person who wants a gate removed or changed proposes it as a decision.';
+
 export const RETRO_RULES = ['repeat', 'no-check', 'sent-back'] as const;
 /** The rules `--with-signals` adds (SPEC-0027, REQ-494). None is keyed on a gate (REQ-495). */
 export const RETRO_SIGNAL_RULES = [

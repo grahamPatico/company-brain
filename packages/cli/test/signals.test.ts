@@ -288,12 +288,15 @@ describe('the SPEC-0027 done test (REQ-494, REQ-495)', () => {
       /Gate refusals \(local signals, \d+ events in the window\): G2 50\./,
     );
     expect(dry.stdout).toMatch(/never proposes changing a gate/);
+    expect(dry.stdout).not.toContain('refused gate attempts are not logged');
+    expect(dry.stdout).toContain('refused gate attempts are counted only on this machine');
     expect(dry.stdout).not.toMatch(/would propose .*G2/);
     expect(dry.stdout).toMatch(/Wrote 0 proposals; a run would write 4\./);
     expect(await hashes()).toEqual(first);
 
     const plain = await brain('retro', '--dry-run');
     expect(plain.stdout).not.toMatch(/hot-stale|missing-topic|flagged-fact|proposal-churn/);
+    expect(plain.stdout).toContain('refused gate attempts are not logged');
 
     const wrote = await brain('retro', '--with-signals');
     expect(wrote.code, wrote.stderr).toBe(0);
