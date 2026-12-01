@@ -279,7 +279,7 @@ async function linkedOutputs(ledger: Ledger): Promise<Map<string, string>> {
     const surface = record as LedgerRecord<Surface>;
     if (surface.data.status !== 'active' || surface.data.output === undefined) continue;
     const path = resolve(base, surface.data.output);
-    let real = path;
+    let real: string;
     try {
       real = join(await realpath(dirname(path)), posix.basename(surface.data.output));
     } catch {
@@ -330,7 +330,9 @@ export async function scanPath(
     // A ledger folder that cannot be resolved is compared as written.
   }
   const linked = await linkedOutputs(ledger);
-  const shownBase = label.split(sep).join('/').replace(/\/+$/, '') || '.';
+  let shownBase = label.split(sep).join('/');
+  while (shownBase.endsWith('/')) shownBase = shownBase.slice(0, -1);
+  if (shownBase === '') shownBase = '.';
   const result: ScanResult = {
     root: label,
     needles,
