@@ -13,3 +13,4 @@ export * from './steps.js';
 export * from './project.js';
 export * from './brief.js';
 export * from './proposals.js';
+export * from './freshness.js';

@@ -15,6 +15,7 @@ import {
   agendaFor,
   captureItem,
   checkLedger,
+  checkWarnings,
   closeRecord,
   completeRoutine,
   contextBrief,
@@ -145,6 +146,12 @@ export function workspaceState(ledger: Ledger, person: string, today: string): u
     records,
     agenda: agendaFor(ledger, person, today),
     issues: checkLedger(ledger, today).map((i) => ({
+      id: i.id,
+      gate: i.gate,
+      text: formatIssue(i),
+    })),
+    /** Date warnings (SPEC-0016, REQ-265); `issues` keeps problems only. */
+    warnings: checkWarnings(ledger, today).map((i) => ({
       id: i.id,
       gate: i.gate,
       text: formatIssue(i),

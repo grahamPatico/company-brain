@@ -19,6 +19,9 @@ export const GATE_NAMES = {
   link: 'broken link',
   config: 'config',
   step: 'project step',
+  fresh: 'freshness',
+  clock: 'exit clock',
+  scope: 'scope lock',
 } as const;
 
 function isWorkItem(record: LedgerRecord): record is LedgerRecord<WorkItem> {
@@ -179,6 +182,7 @@ const LINK_FIELDS: readonly { type: RecordType; field: string; target: RecordTyp
   { type: 'work_item', field: 'goal', target: 'goal' },
   { type: 'work_item', field: 'parent', target: 'work_item' },
   { type: 'work_item', field: 'spec', target: 'spec' },
+  { type: 'work_item', field: 'scope_decision', target: 'decision' },
   { type: 'spec', field: 'work_item', target: 'work_item' },
   { type: 'decision', field: 'supersedes', target: 'decision' },
   { type: 'miss', field: 'repeat_of', target: 'miss' },
@@ -382,7 +386,8 @@ export function checkLedger(ledger: Ledger, today?: string): Issue[] {
 
 /** Render one issue as a single readable line naming gate, record and file. */
 export function formatIssue(issue: Issue): string {
-  const gate = issue.gate.startsWith('G')
+  // Only the numbered gates start with a capital G; the warning names are lowercase.
+  const gate = /^G\d$/.test(issue.gate)
     ? `${issue.gate} ${GATE_NAMES[issue.gate]}`
     : GATE_NAMES[issue.gate];
   const where = issue.id ? `${issue.id} (${issue.file})` : issue.file;

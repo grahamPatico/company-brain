@@ -76,6 +76,16 @@ G1 to G3 are part of the Phase 1 spec. G4 and G5 come from the learning loop spe
 
 > **Warning:** If a gate refuses something, that is the system working. Do not edit files by hand to get around it, do not raise a cap to make room, and do not weaken a gate's code or tests. Report the refusal to the person you are working for.
 
+## Date warnings
+
+`brain check` also runs three date checks (SPEC-0016, still a draft; the code is built). They are warnings, not gates: they never refuse a write, an approve, a close or a stop, and `brain check` exits 0 on them unless you pass `--strict`. They show in `brain check` (and its `--json` as a `warnings` list), under "Needs attention" in `brain context`, and in a "Needs a look" section on Today in `brain app`.
+
+| Warning | When | How to clear it |
+|---|---|---|
+| freshness | A current fact nobody has confirmed for 30 days (subject `price`, `lead_time` or `product_spec`) or 90 days (anything else), or an active surface not verified for 90 days (30 when it cites such a fact). `fresh_days` sets another limit, from 1 to 365. | `brain verify <FACT or SURF id>` if it still holds (on a fact this sets `verified` and leaves `updated` alone, so G6 stays quiet), `brain change` if it changed, or retire it |
+| exit clock | A ready, active or blocked project whose `review_date` has passed | Hold the review: does the project still meet its `exit`? Then set the next `review_date`, or close or stop the project |
+| scope lock | A step whose project's spec is approved, created after the spec's `approved_on`, with no accepted decision in its `scope_decision` | Link an accepted decision with `scope_decision`, or stop the step. Only a person writes `approved_on`; without it the check says once per project that it cannot run |
+
 ## Read and propose, then a person approves
 
 People and agents share one ledger with different rights.

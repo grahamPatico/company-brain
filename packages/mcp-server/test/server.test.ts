@@ -97,6 +97,35 @@ describe('mcp server', () => {
     expect(JSON.stringify(contents[0])).toContain('# Where things stand (2026-11-30)');
   });
 
+  it('REQ-264 ledger://context carries date warnings and the tool list stays at three', async () => {
+    await mkdir(join(root, 'facts'));
+    await writeFile(
+      join(root, 'facts/FACT-0001.md'),
+      stringifyRecord(
+        {
+          id: 'FACT-0001',
+          type: 'fact',
+          title: 'The price is 10',
+          owner: 'alice',
+          status: 'current',
+          source: 'price list',
+          source_date: '2026-09-01',
+          grade: 'tested',
+          subject: 'price',
+          created: '2026-09-01',
+          updated: '2026-09-01',
+        },
+        '',
+      ),
+    );
+    const { contents } = await client.readResource({ uri: CONTEXT_URI });
+    expect(JSON.stringify(contents[0])).toContain('- warning: [freshness] FACT-0001');
+    const { tools } = await client.listTools();
+    expect(tools.map((t) => t.name).sort()).toEqual(
+      ['ledger_get', 'ledger_propose', 'ledger_query'].sort(),
+    );
+  });
+
   it('REQ-170 exposes the brief and project resource templates, and the tool list is unchanged', async () => {
     const { resourceTemplates } = await client.listResourceTemplates();
     expect(resourceTemplates.map((t) => t.uriTemplate).sort()).toEqual([

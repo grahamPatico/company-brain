@@ -77,6 +77,10 @@ A big project is a work item of kind `project` whose child steps each carry a `d
 
 If a gate refuses something, that is the system working. Do not edit files by hand to get around a gate, do not change `ledger/config.yaml` caps to make room, and do not weaken a gate's code or tests. Report the refusal to the person you are working for.
 
+## Date warnings
+
+`brain check` also prints three date warnings (SPEC-0016, draft): **freshness** (a fact or surface nobody confirmed within 30 or 90 days; a person clears it with `brain verify <id>`, `brain change` or by retiring it), **exit clock** (a project past its `review_date`; a person holds the review and sets the next date, or closes or stops it) and **scope lock** (a step created after its spec's `approved_on` with no accepted `scope_decision`; a person links an accepted decision or stops the step). Warnings exit 0 unless `--strict` is given and never refuse a write. Do not move a `review_date`, write `approved_on` or confirm a fact to make a warning go away; report it to the person you are working for.
+
 ## Hard rules
 
 - **Never approve your own work.** Do not set a spec to `approved`, a decision to `accepted`, or a work item to `done` or `stopped` for work you did or were assigned. Do not approve or merge pull requests. A person who is not the owner checks the work.

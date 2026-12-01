@@ -1,4 +1,5 @@
 import { addDays } from './agenda.js';
+import { checkWarnings } from './freshness.js';
 import { checkLedger, formatIssue, isLive, resolveOwner } from './gates.js';
 import { todayIso } from './operations.js';
 import { metricsSnapshot, timeline } from './propagation.js';
@@ -32,6 +33,7 @@ export function contextBrief(ledger: Ledger, today: string = todayIso()): string
   const live = work.filter((r) => isLive(r));
   const owner = (r: LedgerRecord): string => resolveOwner(ledger, r.data.owner) ?? r.data.owner;
   const issues = checkLedger(ledger, today);
+  const warnings = checkWarnings(ledger, today);
   const metrics = metricsSnapshot(ledger, today);
   const out: string[] = [];
 
@@ -51,6 +53,9 @@ export function contextBrief(ledger: Ledger, today: string = todayIso()): string
   const attention: string[] = [];
   for (const issue of issues.slice(0, 10)) attention.push(`- ${formatIssue(issue)}`);
   if (issues.length > 10) attention.push(`- and ${issues.length - 10} more check problems`);
+  // Date warnings (SPEC-0016, REQ-264): after the problems, at most 10.
+  for (const warning of warnings.slice(0, 10)) attention.push(`- warning: ${formatIssue(warning)}`);
+  if (warnings.length > 10) attention.push(`- and ${warnings.length - 10} more warnings`);
   for (const r of live.filter((r) => r.data.status === 'blocked'))
     attention.push(line(r, `blocked, owner ${owner(r)}`));
   for (const r of live.filter((r) => r.data.status !== 'triage' && r.data.due < today))

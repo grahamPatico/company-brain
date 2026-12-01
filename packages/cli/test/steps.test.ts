@@ -79,7 +79,16 @@ describe('brain step', () => {
     ]) {
       expect(text).toContain(line);
     }
-    expect(await ok('check')).toMatch(/^OK/);
+    // The demo project's spec has no approved_on, so check warns (REQ-261) and still passes.
+    const check = await brain('check');
+    expect(check.code).toBe(EXIT.ok);
+    expect(check.stdout).toMatch(/^OK/);
+    expect(
+      check.stderr
+        .split('\n')
+        .filter(Boolean)
+        .every((l) => l.startsWith('warning: ')),
+    ).toBe(true);
   });
 
   it('REQ-168 refuses a non-project parent, an empty done test and an oversized estimate', async () => {

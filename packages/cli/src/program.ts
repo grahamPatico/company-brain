@@ -23,6 +23,7 @@ import {
   type PlanInput,
   type TriageAction,
   checkLedger,
+  checkWarnings,
   closeRecord,
   createRecord,
   formatIssue,
@@ -35,7 +36,7 @@ import {
   recordMetrics,
   timeline,
   todayIso,
-  verifySurface,
+  verifyRecord,
   type Impact,
   initLedger,
   isIsoDate,
@@ -540,13 +541,15 @@ export function createProgram(context: RunContext = {}): Command {
 
   program
     .command('verify')
-    .description('record that a surface was checked against the facts it cites today')
-    .argument('<id>', 'SURF id')
+    .description(
+      'record that a surface was checked against the facts it cites today, or that a fact still holds',
+    )
+    .argument('<id>', 'SURF or FACT id')
     .option('--note <text>', 'what was checked or changed')
     .option('--json', 'print the record as JSON')
     .action(async (id: string, opts: { note?: string; json?: boolean }) => {
       const { root, options } = globals();
-      report(await verifySurface(root, id, opts.note ?? '', options), 'Verified', opts.json);
+      report(await verifyRecord(root, id, opts.note ?? '', options), 'Verified', opts.json);
     });
 
   program
@@ -629,29 +632,46 @@ export function createProgram(context: RunContext = {}): Command {
 
   program
     .command('check')
-    .description('validate every record and run the gates; exits 1 on any problem')
-    .option('--json', 'print issues as JSON')
-    .action(async (opts: { json?: boolean }) => {
-      const { root } = globals();
+    .description(
+      'validate every record and run the gates; exits 1 on any problem. Date warnings (freshness, exit clock, scope lock) are printed but exit 0 unless --strict is given',
+    )
+    .option('--json', 'print issues and warnings as JSON')
+    .option('--strict', 'exit 1 on warnings too')
+    .action(async (opts: { json?: boolean; strict?: boolean }) => {
+      const { root, options } = globals();
       const ledger = await loadLedger(root);
-      const issues = checkLedger(ledger, globals().options.today ?? todayIso());
+      const today = options.today ?? todayIso();
+      const issues = checkLedger(ledger, today);
+      const warnings = checkWarnings(ledger, today);
+      const failed = issues.length > 0 || (opts.strict === true && warnings.length > 0);
       if (opts.json) {
         println(
           JSON.stringify(
-            { ok: issues.length === 0, records: ledger.records.length, issues },
+            { ok: !failed, records: ledger.records.length, issues, warnings },
             null,
             2,
           ),
         );
-      } else if (issues.length === 0) {
-        println(
-          `OK: ${String(ledger.records.length)} records in ${label()} pass schema, links and gates G1 to G6.`,
-        );
       } else {
         for (const issue of issues) err(`${formatIssue(issue)}\n`);
-        err(`${String(issues.length)} problem(s) in ${label()}\n`);
+        for (const warning of warnings) err(`warning: ${formatIssue(warning)}\n`);
+        if (issues.length === 0) {
+          println(
+            `OK: ${String(ledger.records.length)} records in ${label()} pass schema, links and gates G1 to G6.${
+              warnings.length > 0 ? ` ${String(warnings.length)} warning(s).` : ''
+            }`,
+          );
+        } else {
+          err(
+            `${String(issues.length)} problem(s)${
+              warnings.length > 0 ? ` and ${String(warnings.length)} warning(s)` : ''
+            } in ${label()}\n`,
+          );
+        }
+        if (failed && issues.length === 0)
+          err(`--strict: ${String(warnings.length)} warning(s) in ${label()}\n`);
       }
-      if (issues.length > 0) throw new CheckFailed();
+      if (failed) throw new CheckFailed();
     });
 
   const person = (ledger: Ledger, as: string | undefined): string => {
