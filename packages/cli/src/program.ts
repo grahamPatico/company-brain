@@ -90,6 +90,7 @@ import {
 } from '@company-brain/ledger';
 import { formatGuard, GuardUsageError, runGuard } from './guard.js';
 import { brainRun, brainRuns, type SignalSource } from './runner.js';
+import { brainImport, defaultImportDeps, type ImportDeps } from './connectors.js';
 import { Command, CommanderError, Option } from 'commander';
 import { parse as parseYaml } from 'yaml';
 
@@ -107,6 +108,11 @@ export interface RunContext {
    * and the platform name. Defaults: 5000, the process and process.platform.
    */
   runner?: { graceMs?: number; signals?: SignalSource; platform?: string };
+  /**
+   * Test seams for `brain import` (SPEC-0023): `fetch`, the clock and `sleep`. Defaults: the
+   * built-in fetch, Date.now and a timer. The environment comes from `env`.
+   */
+  connectors?: Partial<Omit<ImportDeps, 'env'>>;
 }
 
 async function askTerminal(question: string): Promise<string> {
@@ -1698,6 +1704,64 @@ export function createProgram(context: RunContext = {}): Command {
       });
       if (code !== 0) throw new ExitWith(code);
     });
+
+  // SPEC-0023 (draft): read-in connectors (REQ-437, REQ-438). Off unless config.yaml has a
+  // connectors key; every write is a proposal, and nothing is ever written to the outside service.
+  const importCommand = program
+    .command('import')
+    .description(
+      'propose records from a code host or project tool (SPEC-0023, draft); off unless config.yaml has a connectors key. It only reads the outside service and only proposes in the ledger',
+    );
+  const importAction =
+    (connector: 'github' | 'notion') =>
+    async (
+      arg: string,
+      opts: { max?: string; dryRun?: boolean; json?: boolean; database?: boolean },
+    ): Promise<void> => {
+      const { options } = globals();
+      let max: number | undefined;
+      if (opts.max !== undefined) {
+        max = /^\d+$/.test(opts.max) ? Number(opts.max) : Number.NaN;
+      }
+      const code = await brainImport(
+        {
+          cwd,
+          ledger: label(),
+          out,
+          err,
+          today: options.today ?? todayIso(),
+          deps: { ...defaultImportDeps(env), ...context.connectors, env },
+        },
+        connector,
+        arg,
+        {
+          ...(max !== undefined ? { max } : {}),
+          ...(opts.dryRun === true ? { dryRun: true } : {}),
+          ...(opts.json === true ? { json: true } : {}),
+          ...(opts.database === true ? { database: true } : {}),
+        },
+      );
+      if (code !== 0) throw new ExitWith(code);
+    };
+  importCommand
+    .command('github')
+    .description('propose a work item for each open issue and pull request of <owner/repo>')
+    .argument('<owner/repo>', 'the repository, such as example-org/example-repo')
+    .option('--max <n>', 'source items proposed in this run, at most 200', '25')
+    .option('--dry-run', 'make the same requests and write nothing')
+    .option('--json', 'print JSON after the first line')
+    .action(importAction('github'));
+  importCommand
+    .command('notion')
+    .description(
+      'propose a surface and up to five unverified facts for a page and its child pages, or with --database for the pages of a database',
+    )
+    .argument('<id>', 'the page or database id, 32 hexadecimal digits')
+    .option('--max <n>', 'source items proposed in this run, at most 200', '25')
+    .option('--dry-run', 'make the same requests and write nothing')
+    .option('--json', 'print JSON after the first line')
+    .option('--database', 'the id is a database: import its pages')
+    .action(importAction('notion'));
 
   program
     .command('app')

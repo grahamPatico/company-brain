@@ -1,0 +1,33 @@
+{
+  "object": "page",
+  "id": "1a2b3c4d-0000-4000-8000-00000000a002",
+  "last_edited_time": "2026-11-25T08:30:00.000Z",
+  "created_by": {
+    "id": "made-up-person"
+  },
+  "url": "https://example.invalid/page",
+  "properties": {
+    "Name": {
+      "id": "title",
+      "type": "title",
+      "title": [
+        {
+          "type": "text",
+          "plain_text": "Team notes",
+          "href": null
+        }
+      ]
+    },
+    "Owner": {
+      "type": "people",
+      "people": [
+        {
+          "name": "Made Up Person",
+          "person": {
+            "email": "a-made-up-address-field"
+          }
+        }
+      ]
+    }
+  }
+}

@@ -2,7 +2,7 @@
 
 - Spec: [SPEC-0013](specs/open-core.md) (REQ-191, REQ-194, REQ-199)
 - Decision: DEC-0010 and [ADR 0006](adr/0006-open-core.md), both proposed
-- Updated: 2026-11-30
+- Updated: 2026-12-01
 
 company-brain is open core. The core is everything in this repository, and it is **Apache-2.0, forever**. Your ledger stays plain files in a git repository you control. A paid plan, if one is ever built, would sell running it for you (hosting, sync, sign-on, audit, support), never the right to use what you already have.
 
@@ -50,9 +50,9 @@ Rules 4 and 6 are promises about a hosted plan and a paid sync that do not exist
 
 ## No phone-home, in plain words
 
-The core does not call home. No code under `packages/` or `plugins/` sends a request to a server on the internet, names a remote host to send one to, or collects usage data. The local workspace (`brain app`) listens on 127.0.0.1 only (REQ-150), so it is reachable from your own machine and nowhere else. The only network traffic is what you start yourself, such as `git push` to a remote you chose, or your own agent tool talking to its own model.
+The core does not call home. No code under `packages/` or `plugins/` sends a request on its own, reports to a server, or collects usage data. The local workspace (`brain app`) listens on 127.0.0.1 only (REQ-150), so it is reachable from your own machine and nowhere else. The only network traffic is what you start yourself, such as `git push` to a remote you chose, your own agent tool talking to its own model, or `brain import` (SPEC-0023, draft), which reads from the code host or project tool you configured, only when you run it with a read-only token you exported, and sends nothing about you or your ledger.
 
-A test keeps this true. It holds an allow list of remote hosts the core may contact, with a reason for each entry. The list is empty today. Adding to it is a visible change in a pull request.
+A test keeps this true. It holds an allow list of remote hosts the core may name, with a reason for each entry. Today it holds four: `api.github.com` and `api.notion.com`, the two hosts `brain import` reads from when a person runs it, and `github.com` and `www.notion.so`, whose page links it writes into a record and never requests. Adding to it is a visible change in a pull request.
 
 ## How the interest list works
 

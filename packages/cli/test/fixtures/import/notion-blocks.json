@@ -1,0 +1,175 @@
+{
+  "object": "list",
+  "has_more": false,
+  "next_cursor": null,
+  "results": [
+    {
+      "object": "block",
+      "id": "1a2b3c4d-0000-4000-8000-0000000b0001",
+      "type": "heading_1",
+      "heading_1": {
+        "rich_text": [
+          {
+            "plain_text": "Pricing 2026"
+          }
+        ]
+      }
+    },
+    {
+      "object": "block",
+      "id": "1a2b3c4d-0000-4000-8000-0000000b0002",
+      "type": "paragraph",
+      "has_children": false,
+      "created_by": {
+        "id": "made-up-person"
+      },
+      "paragraph": {
+        "rich_text": [
+          {
+            "type": "text",
+            "plain_text": "The basic plan costs 12 dollars a month. Short 1.",
+            "annotations": {
+              "bold": false
+            }
+          }
+        ],
+        "color": "default"
+      }
+    },
+    {
+      "object": "block",
+      "id": "1a2b3c4d-0000-4000-8000-0000000b0003",
+      "type": "bulleted_list_item",
+      "has_children": false,
+      "created_by": {
+        "id": "made-up-person"
+      },
+      "bulleted_list_item": {
+        "rich_text": [
+          {
+            "type": "text",
+            "plain_text": "Delivery takes 5 working days in most regions.",
+            "annotations": {
+              "bold": false
+            }
+          }
+        ],
+        "color": "default"
+      }
+    },
+    {
+      "object": "block",
+      "id": "1a2b3c4d-0000-4000-8000-0000000b0004",
+      "type": "paragraph",
+      "has_children": false,
+      "created_by": {
+        "id": "made-up-person"
+      },
+      "paragraph": {
+        "rich_text": [
+          {
+            "type": "text",
+            "plain_text": "The warranty covers 24 months of normal use for every unit sold through the shop, including the battery, the charger and the case, as long as the owner registers the unit within 30 days and keeps the original receipt for the whole period of cover.",
+            "annotations": {
+              "bold": false
+            }
+          }
+        ],
+        "color": "default"
+      }
+    },
+    {
+      "object": "block",
+      "id": "1a2b3c4d-0000-4000-8000-0000000b0005",
+      "type": "numbered_list_item",
+      "has_children": false,
+      "created_by": {
+        "id": "made-up-person"
+      },
+      "numbered_list_item": {
+        "rich_text": [
+          {
+            "type": "text",
+            "plain_text": "Support answers within 2 hours on weekdays.",
+            "annotations": {
+              "bold": false
+            }
+          }
+        ],
+        "color": "default"
+      }
+    },
+    {
+      "object": "block",
+      "id": "1a2b3c4d-0000-4000-8000-0000000b0006",
+      "type": "paragraph",
+      "has_children": false,
+      "created_by": {
+        "id": "made-up-person"
+      },
+      "paragraph": {
+        "rich_text": [
+          {
+            "type": "text",
+            "plain_text": "The team plan covers up to 10 people. It has no setup fee.",
+            "annotations": {
+              "bold": false
+            }
+          }
+        ],
+        "color": "default"
+      }
+    },
+    {
+      "object": "block",
+      "id": "1a2b3c4d-0000-4000-8000-0000000b0007",
+      "type": "callout",
+      "has_children": false,
+      "created_by": {
+        "id": "made-up-person"
+      },
+      "callout": {
+        "rich_text": [
+          {
+            "type": "text",
+            "plain_text": "Refunds are paid within 14 days of a return.",
+            "annotations": {
+              "bold": false
+            }
+          }
+        ],
+        "color": "default"
+      }
+    },
+    {
+      "object": "block",
+      "id": "1a2b3c4d-0000-4000-8000-0000000b0008",
+      "type": "quote",
+      "has_children": false,
+      "created_by": {
+        "id": "made-up-person"
+      },
+      "quote": {
+        "rich_text": [
+          {
+            "type": "text",
+            "plain_text": "The shop ships to 30 countries from one warehouse.",
+            "annotations": {
+              "bold": false
+            }
+          }
+        ],
+        "color": "default"
+      }
+    },
+    {
+      "object": "block",
+      "id": "1a2b3c4d-0000-4000-8000-00000000a002",
+      "type": "child_page",
+      "has_children": true,
+      "child_page": {
+        "title": "Team notes"
+      }
+    }
+  ]
+}
