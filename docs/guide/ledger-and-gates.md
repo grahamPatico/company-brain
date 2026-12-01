@@ -16,6 +16,9 @@ sources:
   - title: "Change propagation spec (G6)"
     url: https://github.com/grahamPatico/company-brain/blob/main/docs/specs/change-propagation.md
     checked: 2026-11-30
+  - title: "Daily digest and weekly review spec (draft)"
+    url: https://github.com/grahamPatico/company-brain/blob/main/docs/specs/review-digest.md
+    checked: 2026-11-30
 ---
 
 ## Plain files you own
@@ -110,6 +113,12 @@ brain reject FACT-0001-1 --reason "..."   # a person only: changes no record
 - Every reviewed proposal moves to `ledger/proposals/archive/` with the outcome, who and when. The archive is the trail: it is never edited, and its ids and numbers are never reused.
 
 The same list, diff, approve and reject are in the workspace under Proposals (`brain app`).
+
+## The daily digest and the weekly review
+
+`brain digest` prints one page made from the ledger: proposals waiting, check problems, late work, work stalled for 7 days or more, surfaces out of sync, date warnings, work in progress against each cap, what closed yesterday and today, and whether a weekly review was held. It only reads: it writes no file and always exits 0 (`brain check` stays the command that fails). `--person <handle>` keeps one person's records, and `--json` prints the same thing as JSON. The same page is the read-only MCP resource `ledger://digest` and the Digest item in `brain app`.
+
+`brain review` prepares the weekly review page: it writes one new review record with status `prepared` and an eleven-item agenda already filled in, and appends at most one line a week to `metrics.jsonl`. It refuses a second review in the same Monday to Sunday week unless you pass `--force`, and it changes no other record. It only prepares the page: a person holds the review, then sets the record to `held`, fills in `attendees` and records each decision as a DEC record. An agent never sets a review to `held`. Both commands are built from a spec that is still a draft (SPEC-0017), so treat them as a preview. A sample schedule that runs `brain digest` and only reads is in `examples/schedule/`.
 
 ## Everyday commands
 

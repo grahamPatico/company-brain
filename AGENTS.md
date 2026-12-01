@@ -81,6 +81,10 @@ If a gate refuses something, that is the system working. Do not edit files by ha
 
 `brain check` also prints three date warnings (SPEC-0016, draft): **freshness** (a fact or surface nobody confirmed within 30 or 90 days; a person clears it with `brain verify <id>`, `brain change` or by retiring it), **exit clock** (a project past its `review_date`; a person holds the review and sets the next date, or closes or stops it) and **scope lock** (a step created after its spec's `approved_on` with no accepted `scope_decision`; a person links an accepted decision or stops the step). Warnings exit 0 unless `--strict` is given and never refuse a write. Do not move a `review_date`, write `approved_on` or confirm a fact to make a warning go away; report it to the person you are working for.
 
+## The digest and the weekly review
+
+`brain digest` (SPEC-0017, draft) prints what needs a look today: proposals waiting, check problems, late and stalled work, surfaces out of sync, date warnings, WIP against caps, what closed and whether a review was held. It only reads and always exits 0; agents may run it or read `ledger://digest`. `brain review` prepares the weekly review page: one review record with status `prepared` and at most one `metrics.jsonl` line a week. A person holds the review, sets the record to `held` and records decisions as DEC records. An agent never sets a review to `held`, and leaves `brain review` to a person unless that person asks for it (who may run it is still an open question in the spec).
+
 ## Hard rules
 
 - **Never approve your own work.** Do not set a spec to `approved`, a decision to `accepted`, or a work item to `done` or `stopped` for work you did or were assigned. Do not approve or merge pull requests. A person who is not the owner checks the work.

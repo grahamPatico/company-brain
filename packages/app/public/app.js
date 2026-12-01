@@ -5,6 +5,8 @@
 const TOKEN = document.querySelector('meta[name="brain-token"]').getAttribute('content');
 const view = document.getElementById('view');
 const toast = document.getElementById('toast');
+/** A proposal file name the router opens (#p/<name>); anything else is shown as plain text. */
+const PROPOSAL_NAME = /^[A-Z]+-\d{4,}-\d+$/;
 let state = null;
 let person = null;
 try {
@@ -30,6 +32,7 @@ const STATUS_LABEL = {
   open: 'Open',
   closed: 'Closed',
   held: 'Held',
+  prepared: 'Prepared',
 };
 const STATUS_TONE = {
   triage: 'warn',
@@ -1701,10 +1704,185 @@ async function viewProposal(name) {
   ];
 }
 
+// ---------- the daily digest (SPEC-0017, REQ-284) ----------
+
+// Everyone, or only the person the workspace acts as. Kept for this page load only.
+let digestScope = 'everyone';
+
+function digestIssueRows(issues) {
+  return issues.map((i) =>
+    h(
+      'li',
+      { class: 'row-item' },
+      h(
+        'div',
+        { class: 'row-main' },
+        i.id ? link(i.id, i.id) : null,
+        h('div', { class: 'small' }, `[${i.gate}] ${i.file}: ${i.message}`),
+      ),
+    ),
+  );
+}
+
+function digestRows(items, meta) {
+  return items.map((item) =>
+    h(
+      'li',
+      { class: 'row-item' },
+      h(
+        'div',
+        { class: 'row-main' },
+        link(item.id, `${item.id} ${item.title}`),
+        h(
+          'div',
+          { class: 'row-meta' },
+          meta(item).map((m) => h('span', {}, m)),
+        ),
+      ),
+    ),
+  );
+}
+
+function digestSection(title, count, rows, empty) {
+  return section(
+    title,
+    count,
+    rows.length ? h('ul', { class: 'rows' }, rows) : h('p', { class: 'empty' }, empty || 'None.'),
+  );
+}
+
+// Read only: this view fetches /api/digest and has no control that writes. Record text goes in
+// as text nodes through h(), never as HTML.
+async function viewDigest() {
+  const qs = digestScope === 'mine' ? `?as=${encodeURIComponent(person)}` : '';
+  const res = await fetch(`/api/digest${qs}`);
+  const d = await res.json();
+  if (!res.ok) return [h('h1', {}, 'Digest'), h('p', { class: 'notice bad' }, d.error)];
+  const scope = h(
+    'select',
+    {
+      'aria-label': 'Show the digest for',
+      onchange: (e) => {
+        digestScope = e.target.value;
+        render();
+      },
+    },
+    h('option', { value: 'everyone', selected: digestScope === 'everyone' }, 'Everyone'),
+    h('option', { value: 'mine', selected: digestScope === 'mine' }, `Only ${person}`),
+  );
+  const p = d.proposals;
+  const proposalRows = p.entries.map((e) =>
+    h(
+      'li',
+      { class: 'row-item' },
+      h(
+        'div',
+        { class: 'row-main' },
+        e.source !== 'file'
+          ? link(e.name, `${e.name} ${e.title || ''}`)
+          : e.kind === 'unreadable' || !PROPOSAL_NAME.test(e.name)
+            ? h('span', { class: 'row-title' }, `${e.name} ${e.title || ''} (unreadable)`)
+            : h('a', { href: `#p/${e.name}`, class: 'row-title' }, `${e.name} ${e.title || ''}`),
+        h(
+          'div',
+          { class: 'row-meta' },
+          h(
+            'span',
+            {},
+            e.source === 'file'
+              ? `Says it is from ${e.author}`
+              : `Proposed in place, owner ${whoName(e.owner)}`,
+          ),
+          e.ageDays !== undefined ? h('span', {}, `${e.ageDays} d old`) : null,
+        ),
+      ),
+    ),
+  );
+  const r = d.review;
+  const reviewText = !r.lastHeld
+    ? 'No review was ever held.'
+    : r.overdue
+      ? `No review was held in the last 7 days; the latest was ${r.lastHeld.id} on ${niceDate(r.lastHeld.date)}.`
+      : `Last review held: ${r.lastHeld.id} on ${niceDate(r.lastHeld.date)}.`;
+  return [
+    h('h1', {}, 'Digest'),
+    h(
+      'p',
+      { class: 'muted' },
+      `What needs a look on ${niceDate(d.date)}, made from the ledger. This page only reads.`,
+    ),
+    h('label', { class: 'small' }, 'Show ', scope),
+    digestSection('Proposals waiting', p.count, proposalRows, 'Nothing waiting.'),
+    p.count && digestScope === 'mine'
+      ? h(
+          'p',
+          { class: 'small muted' },
+          'Proposals are for all owners: a proposal carries no owner.',
+        )
+      : null,
+    digestSection('Check problems', d.problems.length, digestIssueRows(d.problems)),
+    digestSection(
+      'Late',
+      d.late.length,
+      digestRows(d.late, (l) => [
+        `Owner ${l.owner}`,
+        `Due ${niceDate(l.due)}`,
+        `${l.daysLate} d late`,
+      ]),
+    ),
+    digestSection(
+      'Stalled',
+      d.stalled.length,
+      digestRows(d.stalled, (s) => [
+        `Owner ${s.owner}`,
+        STATUS_LABEL[s.status] || s.status,
+        `No change for ${s.daysSince} d`,
+      ]),
+    ),
+    digestSection('Surfaces out of sync', d.outOfSync.length, digestIssueRows(d.outOfSync)),
+    digestSection('Date warnings', d.warnings.length, digestIssueRows(d.warnings)),
+    digestSection(
+      'Work in progress against the cap',
+      d.wip.length,
+      d.wip.map((w) =>
+        h(
+          'li',
+          { class: 'row-item' },
+          h(
+            'div',
+            { class: 'row-main' },
+            h('span', {}, `${w.person}: ${w.active} of ${w.cap}`),
+            w.overCap ? tag('Over cap', 'bad') : null,
+          ),
+        ),
+      ),
+    ),
+    digestSection(
+      'Closed',
+      d.closed.length,
+      digestRows(d.closed, (c) => [`Owner ${c.owner}`, STATUS_LABEL[c.status] || c.status]),
+    ),
+    section(
+      'Weekly review',
+      undefined,
+      h('p', {}, reviewText),
+      r.prepared.length
+        ? h(
+            'p',
+            {},
+            'Still prepared, not held: ',
+            r.prepared.map((id, i) => [i ? ', ' : '', link(id, id)]),
+          )
+        : null,
+    ),
+  ];
+}
+
 // ---------- routing and chrome ----------
 
 const VIEWS = {
   today: viewToday,
+  digest: viewDigest,
   triage: viewTriage,
   proposals: viewProposals,
   mine: viewMine,
@@ -1718,6 +1896,7 @@ const VIEWS = {
 };
 const TITLES = {
   today: 'Today',
+  digest: 'Digest',
   triage: 'Triage',
   proposals: 'Proposals',
   mine: 'My work',

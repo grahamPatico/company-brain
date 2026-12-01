@@ -82,6 +82,25 @@ export function checkOneOwner(ledger: Ledger): Issue[] {
         message: `owner ${ownerProblem}`,
       });
     }
+    if (record.data.type === 'review' && record.data.successor !== undefined) {
+      // REQ-275: a successor is a person listed in config, and not the review owner.
+      const { successor } = record.data;
+      if (!known.has(successor)) {
+        issues.push({
+          gate: 'G1',
+          id: record.id,
+          file: record.file,
+          message: `successor ${successor} is not listed in ${CONFIG_FILE} owners`,
+        });
+      } else if (successor === (resolveOwner(ledger, owner) ?? owner)) {
+        issues.push({
+          gate: 'G1',
+          id: record.id,
+          file: record.file,
+          message: `successor ${successor} is the owner; name someone else`,
+        });
+      }
+    }
     if (isWorkItem(record)) {
       const { checker, risk_class: riskClass } = record.data;
       const checkerProblem = unknown(checker);

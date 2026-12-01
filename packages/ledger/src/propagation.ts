@@ -355,7 +355,10 @@ export async function recordMetrics(root: string, snapshot: MetricsSnapshot): Pr
   return METRICS_FILE;
 }
 
-/** Every recorded snapshot, oldest first. Lines that do not parse are skipped. */
+/**
+ * Every recorded snapshot, oldest first. Lines that do not parse, and lines that parse to
+ * something other than a plain object (`null`, a number, an array), are skipped.
+ */
 export async function metricsHistory(root: string): Promise<MetricsSnapshot[]> {
   let text = '';
   try {
@@ -367,7 +370,10 @@ export async function metricsHistory(root: string): Promise<MetricsSnapshot[]> {
   for (const line of text.split('\n')) {
     if (line.trim().length === 0) continue;
     try {
-      out.push(JSON.parse(line) as MetricsSnapshot);
+      const parsed: unknown = JSON.parse(line);
+      if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
+        out.push(parsed as MetricsSnapshot);
+      }
     } catch {
       // A damaged line is skipped, not fatal: the file is append-only history.
     }

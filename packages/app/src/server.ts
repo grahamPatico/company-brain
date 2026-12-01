@@ -13,6 +13,7 @@ import {
   rejectProposed,
   activateWorkItem,
   agendaFor,
+  buildDigest,
   captureItem,
   checkLedger,
   checkWarnings,
@@ -234,6 +235,23 @@ export async function startWorkspace(options: WorkspaceOptions): Promise<Workspa
           ...(workspaceState(ledger, person, todayFor()) as Record<string, unknown>),
           proposalsWaiting: waiting.length + listProposedInPlace(ledger, todayFor()).length,
         });
+        return;
+      }
+      // The daily digest (SPEC-0017, REQ-284): read only. `as` filters to one person.
+      if (path === '/api/digest') {
+        const ledger = await loadLedger(options.root);
+        const as = url.searchParams.get('as') ?? undefined;
+        const who = as === undefined ? undefined : await personFor(ledger, as);
+        json(
+          res,
+          200,
+          buildDigest(
+            ledger,
+            await listProposals(ledger, todayFor()),
+            todayFor(),
+            who !== undefined ? { person: who } : {},
+          ),
+        );
         return;
       }
       // The proposal inbox (SPEC-0015, REQ-243). Proposal text is data; the page escapes it.
