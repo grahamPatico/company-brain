@@ -31,6 +31,8 @@ In: new work item fields and statuses for triage, planning and recurring work; l
 
 Out: accounts, a hosted server, real-time collaboration, calendar sync, notifications, and editing record bodies in the browser (later spec). Publishing anything outside the machine. Agents gain no approve or close power: in the workspace, a person acts; agents still only read and propose.
 
+Editing record bodies in the browser is now the subject of [SPEC-0019](app-edit.md) (draft), which replaces only that phrase above.
+
 ## Done test
 
 `pnpm run ci` passes; every REQ below has a passing test named with its id; `brain app --ledger examples/demo/ledger` serves a workspace where a person can capture an item, triage it, plan it for today, start it and finish it using the keyboard alone; and a new AI session given only the output of `brain context` names the top blocker, the active goal and the next step of the plan (recorded as a review).

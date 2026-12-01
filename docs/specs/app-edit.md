@@ -8,7 +8,7 @@
 - Supersedes: one phrase of SPEC-0010. Its Scope says "Out: ... editing record bodies in the browser (later spec)". This is that later spec, and it replaces that phrase only. Every requirement of SPEC-0010 stands, REQ-150 and REQ-151 included, and SPEC-0010's status is not changed. `docs/specs/workspace.md` gains one line pointing here when this spec is built, not before.
 - Design source: the outside review of 2026-11-30, [docs/reviews/2026-11-30-neon.md](../reviews/2026-11-30-neon.md) (section 3, improvement 6), recorded as WI-0028 by SPEC-0014 (REQ-220)
 
-Nothing in this spec is built. The spec stays a draft for the owner to review, and WI-0028 stays proposed.
+The code was built against this draft on 2026-11-30 at the owner's request, before any approval. The spec stays a draft for the owner to review, and WI-0028 stays proposed. An independent check the same day found two more ways a form could close a step (forging a Verification in the body, and dropping `parent` and `step` from started work); decision 4 and REQ-326 to REQ-328 were added for them.
 
 ## In order to
 

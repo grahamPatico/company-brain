@@ -13,6 +13,7 @@ import { repeatReport } from './learning.js';
 import {
   GateError,
   oneLine,
+  requireBase,
   todayIso,
   type OperationOptions,
   type WriteResult,
@@ -110,6 +111,11 @@ export interface ChangeInput {
   reason: string;
   /** Other fact fields to change, such as source, source_date or grade. */
   fields?: Record<string, unknown>;
+  /**
+   * The `recordDigest` of the fact when the form was opened (SPEC-0019, REQ-310). When given, a
+   * fact that changed since is refused with a `StaleError`; without it nothing is compared.
+   */
+  base?: string;
 }
 
 /** Change a current fact's claim, keep the old claim in its body, and report who must update what. */
@@ -120,8 +126,12 @@ export async function changeFact(
   options: OperationOptions = {},
 ): Promise<{ result: WriteResult; impact: Impact }> {
   const today = options.today ?? todayIso();
-  if (input.reason.trim().length === 0) throw new GateError('change needs a reason');
-  if (input.title.trim().length === 0) throw new GateError('change needs the new claim as --title');
+  // One line each, control characters removed, so neither can forge a body section or put
+  // terminal escapes into what `brain` prints (REQ-310).
+  const title = oneLine(input.title);
+  const reason = oneLine(input.reason);
+  if (reason.length === 0) throw new GateError('change needs a reason');
+  if (title.length === 0) throw new GateError('change needs the new claim as --title');
   const ledger = await loadLedger(root);
   const record = ledger.records.find((r) => r.id === id);
   if (record?.data.type !== 'fact') {
@@ -130,6 +140,7 @@ export async function changeFact(
   const fact = record as LedgerRecord<Fact>;
   if (fact.data.status !== 'current')
     throw new GateError(`${id} is retired; change a current fact`);
+  if (input.base !== undefined) await requireBase(root, id, input.base);
   const forbidden = ['id', 'type', 'status', 'owner', 'created', 'updated', 'title'];
   const extra = Object.fromEntries(
     Object.entries(input.fields ?? {}).filter(([k]) => !forbidden.includes(k)),
@@ -137,7 +148,7 @@ export async function changeFact(
   const checked = validateRecordData({
     ...fact.data,
     ...extra,
-    title: input.title.trim(),
+    title,
     updated: today,
   });
   if (!checked.ok) {
@@ -151,7 +162,7 @@ export async function changeFact(
       })),
     );
   }
-  const section = `## Changed ${today}\n\nWas: ${fact.data.title}\nNow: ${input.title.trim()}\nReason: ${input.reason.trim()}`;
+  const section = `## Changed ${today}\n\nWas: ${fact.data.title}\nNow: ${title}\nReason: ${reason}`;
   const body = appendSection(fact.body, section);
   const file = await save(root, checked.data, body);
   const after = await loadLedger(root);

@@ -1,11 +1,19 @@
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { join, posix } from 'node:path';
 import { stringifyRecord } from './frontmatter.js';
 import { checkLedger, formatIssue, isLive, newIssues, resolveOwner, wipCapFor } from './gates.js';
 import { nextId, parseId } from './ids.js';
 import {
+  EVIDENCE_GRADES,
+  FACT_SUBJECTS,
   isRecordType,
+  PROOF_CHECKER,
+  RISK_CLASSES,
+  ROUTINE_EVERY,
   TYPE_INFO,
   validateRecordData,
+  WORK_ITEM_KINDS,
   type RecordData,
   type RecordType,
   type WorkItem,
@@ -576,4 +584,467 @@ async function proposeOnce(
     status: data.status,
     ...(flags.length > 0 ? { flags } : {}),
   };
+}
+
+// ---------- create and edit from a form (SPEC-0019) ----------
+
+/** A refused form input: an unknown key, a value of the wrong kind or a body over the limit. */
+export class InputError extends GateError {
+  override name = 'InputError';
+}
+
+/** A save from a form opened on an older version of the record (REQ-308). */
+export class StaleError extends GateError {
+  override name = 'StaleError';
+  readonly stale = true;
+}
+
+/** The longest body a form may save, in characters (REQ-305). */
+export const BODY_MAX_CHARS = 50_000;
+/** The longest one-line field a form may send (REQ-328). */
+export const LINE_MAX_CHARS = 500;
+/** The longest long one-line field (next step, done test, in order to, exit) or note (REQ-328). */
+export const LONG_LINE_MAX_CHARS = 2_000;
+
+/** Refuse a one-line value over its limit, naming the field, the count and the limit (REQ-328). */
+export function capLine(name: string, text: string, max: number = LINE_MAX_CHARS): string {
+  if (text.length > max) {
+    throw new InputError(
+      `${name} is ${text.length.toLocaleString('en-US')} characters, over the limit of ${max.toLocaleString('en-US')}`,
+    );
+  }
+  return text;
+}
+
+/**
+ * The body as it will be stored (REQ-305): CRLF, a lone CR, U+2028 and U+2029 become LF, then
+ * every other control character goes (tab and LF stay). Refuses a body over `BODY_MAX_CHARS`.
+ */
+export function cleanBody(text: string): string {
+  const cleaned = stripControl(text.replace(/\r\n|[\r\u2028\u2029]/g, '\n'));
+  if (cleaned.length > BODY_MAX_CHARS) {
+    throw new InputError(
+      `the body is ${cleaned.length.toLocaleString('en-US')} characters, over the limit of ${BODY_MAX_CHARS.toLocaleString('en-US')}`,
+    );
+  }
+  return cleaned;
+}
+
+/** The record types the workspace forms create and edit (SPEC-0019, decision 1). */
+export const EDIT_TYPES = ['spec', 'fact', 'surface', 'decision', 'work_item'] as const;
+export type EditType = (typeof EDIT_TYPES)[number];
+
+export function isEditType(value: unknown): value is EditType {
+  return typeof value === 'string' && (EDIT_TYPES as readonly string[]).includes(value);
+}
+
+/**
+ * How a form shows and cleans one field: `line` is one line of text, `date` a YYYY-MM-DD date,
+ * `number` a whole number, `select` one of `options`, `person` a handle or role (never `proof`),
+ * `handle` a person's handle only, `id` one record id with `prefix`, `ids` a list of them.
+ */
+export type EditFieldKind =
+  'line' | 'date' | 'number' | 'select' | 'person' | 'handle' | 'id' | 'ids';
+
+export interface EditField {
+  name: string;
+  label: string;
+  kind: EditFieldKind;
+  /** The form offers it when creating a record. */
+  create: boolean;
+  /** The form offers it when editing a record. */
+  edit: boolean;
+  /** Required by the schema. */
+  required?: boolean;
+  options?: readonly string[];
+  /** The id prefix an `id` or `ids` field links to. */
+  prefix?: string;
+  /** Long text: the form shows a taller box, but the value is still one line. */
+  long?: boolean;
+}
+
+const both = { create: true, edit: true } as const;
+const title: EditField = { name: 'title', label: 'Title', kind: 'line', required: true, ...both };
+const owner: EditField = { name: 'owner', label: 'Owner', kind: 'person', required: true, ...both };
+
+/**
+ * The one table of what the forms may write, per type (REQ-306). The server, the page and the
+ * tests read it. `id`, `type`, `created`, `updated` and `status` are never in it.
+ */
+export const EDIT_FIELDS: Readonly<Record<EditType, readonly EditField[]>> = {
+  spec: [
+    title,
+    owner,
+    {
+      name: 'work_item',
+      label: 'For work item',
+      kind: 'id',
+      prefix: 'WI',
+      required: true,
+      create: true,
+      edit: false,
+    },
+    {
+      name: 'in_order_to',
+      label: 'In order to',
+      kind: 'line',
+      long: true,
+      required: true,
+      ...both,
+    },
+    { name: 'done_test', label: 'Done when', kind: 'line', long: true, required: true, ...both },
+  ],
+  fact: [
+    { ...title, label: 'The claim', edit: false },
+    owner,
+    { name: 'source', label: 'Source', kind: 'line', required: true, ...both },
+    { name: 'source_date', label: 'Source date', kind: 'date', required: true, ...both },
+    {
+      name: 'grade',
+      label: 'Evidence',
+      kind: 'select',
+      options: EVIDENCE_GRADES,
+      required: true,
+      ...both,
+    },
+    { name: 'subject', label: 'Subject', kind: 'select', options: FACT_SUBJECTS, ...both },
+    { name: 'fresh_days', label: 'Fresh for (days)', kind: 'number', ...both },
+  ],
+  surface: [
+    title,
+    owner,
+    { name: 'location', label: 'Where it is', kind: 'line', required: true, ...both },
+    { name: 'cites', label: 'Cites facts', kind: 'ids', prefix: 'FACT', required: true, ...both },
+    { name: 'fresh_days', label: 'Fresh for (days)', kind: 'number', ...both },
+  ],
+  decision: [
+    title,
+    owner,
+    { name: 'decided_by', label: 'Decided by', kind: 'handle', required: true, ...both },
+    { name: 'date', label: 'Date', kind: 'date', required: true, ...both },
+    { name: 'supersedes', label: 'Replaces decision', kind: 'id', prefix: 'DEC', ...both },
+  ],
+  work_item: [
+    title,
+    owner,
+    {
+      name: 'kind',
+      label: 'Kind',
+      kind: 'select',
+      options: WORK_ITEM_KINDS,
+      required: true,
+      ...both,
+    },
+    { name: 'next_action', label: 'Next step', kind: 'line', long: true, required: true, ...both },
+    { name: 'due', label: 'Due', kind: 'date', required: true, ...both },
+    {
+      name: 'risk_class',
+      label: 'Risk',
+      kind: 'select',
+      options: RISK_CLASSES,
+      required: true,
+      ...both,
+    },
+    { name: 'checker', label: 'Reviewer', kind: 'person', required: true, ...both },
+    { name: 'goal', label: 'Goal', kind: 'id', prefix: 'GOAL', ...both },
+    { name: 'parent', label: 'Part of project', kind: 'id', prefix: 'WI', ...both },
+    { name: 'exit', label: 'Exit (projects)', kind: 'line', long: true, ...both },
+    { name: 'review_date', label: 'Review date (projects)', kind: 'date', ...both },
+    { name: 'every', label: 'Repeats (routines)', kind: 'select', options: ROUTINE_EVERY, ...both },
+    { name: 'done_test', label: 'Done when (steps)', kind: 'line', long: true, ...both },
+    { name: 'step', label: 'Step number (steps)', kind: 'number', ...both },
+  ],
+};
+
+/** The fields a form may send for a type when creating or editing. */
+export function editFieldsFor(type: EditType, mode: 'create' | 'edit'): readonly EditField[] {
+  return EDIT_FIELDS[type].filter((f) => f[mode]);
+}
+
+function cleanValue(field: EditField, value: unknown): unknown {
+  // A null, or an empty box, removes an optional field.
+  if (value === null || value === '') return null;
+  const wrong = (what: string): InputError => new InputError(`${field.name} must be ${what}`);
+  switch (field.kind) {
+    case 'number': {
+      const n = typeof value === 'string' ? Number(value.trim()) : value;
+      if (typeof n !== 'number' || !Number.isFinite(n)) throw wrong('a number');
+      return n;
+    }
+    case 'ids': {
+      const list =
+        typeof value === 'string'
+          ? value.split(/[\s,]+/)
+          : Array.isArray(value) && value.every((v) => typeof v === 'string')
+            ? value
+            : undefined;
+      if (list === undefined) throw wrong('a list of ids');
+      const ids = list.map((v) => capLine(field.name, oneLine(v))).filter((v) => v.length > 0);
+      return ids.length > 0 ? ids : null;
+    }
+    default: {
+      if (typeof value !== 'string') throw wrong('text');
+      const text = capLine(
+        field.name,
+        oneLine(value),
+        field.long === true ? LONG_LINE_MAX_CHARS : LINE_MAX_CHARS,
+      );
+      if (text.length === 0) return null;
+      // Checker mode is switched on by a person in the file, never from a form (REQ-319).
+      if (field.kind === 'person' && text === PROOF_CHECKER) {
+        throw new InputError(
+          `${field.name} cannot be ${PROOF_CHECKER} from a form; a person sets checker mode in the file`,
+        );
+      }
+      return text;
+    }
+  }
+}
+
+/**
+ * Check the keys a form sent against `EDIT_FIELDS` and clean each value (REQ-306). A key outside
+ * the table for that type and mode is refused by name. `null` means remove the field.
+ */
+export function cleanEditFields(
+  type: EditType,
+  mode: 'create' | 'edit',
+  fields: Record<string, unknown>,
+): Record<string, unknown> {
+  const allowed = new Map(editFieldsFor(type, mode).map((f) => [f.name, f]));
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(fields)) {
+    const field = allowed.get(key);
+    if (field === undefined) {
+      if (type === 'fact' && key === 'title' && mode === 'edit') {
+        throw new InputError(
+          "a fact's claim changes only through Change the claim (brain change), with a reason",
+        );
+      }
+      throw new InputError(`${key} cannot be set from the ${type.replace('_', ' ')} form`);
+    }
+    out[key] = cleanValue(field, value);
+  }
+  return out;
+}
+
+/** Why a record cannot be edited in the workspace, or undefined when it can (decision 5). */
+export function editBlocker(record: LedgerRecord): string | undefined {
+  if (!isEditType(record.type)) {
+    return `a ${record.type} is changed with its own command, not the edit form`;
+  }
+  const status = record.data.status;
+  const closed: Record<EditType, readonly string[]> = {
+    spec: ['approved', 'superseded'],
+    decision: ['accepted', 'superseded'],
+    work_item: ['done', 'stopped'],
+    fact: ['retired'],
+    surface: ['retired'],
+  };
+  if (closed[record.type].includes(status)) {
+    return `${record.id} is ${status}, so it is read only here; a person changes it in its file`;
+  }
+  return undefined;
+}
+
+function digestText(text: string): string {
+  return createHash('sha256').update(text, 'utf8').digest('hex');
+}
+
+/** The SHA-256, in hex, of a record file's text as it is on disk (REQ-307). */
+export async function recordDigest(root: string, id: string): Promise<string> {
+  const parsed = parseId(id);
+  if (!parsed) throw new GateError(`${id} is not a record id`);
+  try {
+    return digestText(await readFile(join(root, recordFile(parsed.type, id)), 'utf8'));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw new GateError(`${id} not found`);
+    throw error;
+  }
+}
+
+/** Refuse when the record changed since the form that sent `base` was opened. */
+export async function requireBase(
+  root: string,
+  id: string,
+  base: string | undefined,
+): Promise<void> {
+  if (base === undefined || base !== (await recordDigest(root, id))) {
+    throw new StaleError(
+      `${id} changed since the form was opened; open the current version and try again`,
+    );
+  }
+}
+
+export interface UpdateInput {
+  /** Front matter fields from the form; `null` removes an optional field. */
+  fields?: Record<string, unknown>;
+  /** The new body; leave out to keep the body as it is. */
+  body?: string;
+  /** The `recordDigest` of the record when the form was opened. */
+  base?: string;
+}
+
+export interface UpdateResult extends WriteResult {
+  /** Problems the save caused on other records; they never block it (REQ-309). */
+  caused: Issue[];
+  /** True when the save changed nothing, so nothing was written. */
+  unchanged: boolean;
+}
+
+const STARTED_DONE_TEST = new Set(['active', 'blocked', 'done']);
+/** Open statuses of started work: what makes a work item a step stays fixed (REQ-327). */
+const STARTED_OPEN = new Set(['active', 'blocked']);
+/** The fields that decide whether a work item is a step or a project (REQ-327). */
+const STEP_SHAPE_FIELDS = ['parent', 'step', 'kind'] as const;
+
+/**
+ * Headings of the dated sections that commands append to a body and that gates, `brain close`
+ * and the timeline read: step reports and verifications (SPEC-0011), Changed and Verified
+ * (SPEC-0004, SPEC-0016), Stopped, Handed off, Triaged, Done, Accepted and Duplicate (REQ-326).
+ */
+export const TRAIL_HEADINGS = [
+  'Step report',
+  'Verification',
+  'Changed',
+  'Verified',
+  'Stopped',
+  'Handed off',
+  'Triaged',
+  'Done',
+  'Accepted',
+  'Duplicate',
+] as const;
+
+// Wider than the readers (any case, up to three spaces of indent, spaces or tabs), so nothing a
+// reader takes for a trail section can slip past as ordinary text.
+const TRAIL_HEADING_RE = new RegExp(
+  `^[ \\t]{0,3}##[ \\t]+(?:${TRAIL_HEADINGS.join('|')})[ \\t]+\\d{4}-\\d{2}-\\d{2}`,
+  'i',
+);
+
+/**
+ * The dated trail sections of a body, each from its heading to the next `## ` heading, in order
+ * and with trailing spaces trimmed (REQ-326).
+ */
+export function trailSections(body: string): string[] {
+  const out: string[] = [];
+  let current: string[] | undefined;
+  const close = (): void => {
+    if (current !== undefined) out.push(current.join('\n').trim());
+    current = undefined;
+  };
+  for (const line of body.replace(/\r\n?/g, '\n').split('\n')) {
+    const trail = TRAIL_HEADING_RE.test(line);
+    if (trail || line.startsWith('## ')) close();
+    if (trail) current = [];
+    current?.push(line.trimEnd());
+  }
+  close();
+  return out;
+}
+
+/**
+ * Refuse a body whose trail sections differ from the stored ones (REQ-326): a form may not add,
+ * remove or change a Step report, a Verification or any other dated section a command writes.
+ * For a new record `before` is empty, so a body may hold no trail section at all.
+ */
+export function requireSameTrail(id: string, before: string, after: string): void {
+  const was = trailSections(before);
+  const now = trailSections(after);
+  if (was.length === now.length && was.every((text, i) => text === now[i])) return;
+  throw new InputError(
+    `${id}: the dated sections (${TRAIL_HEADINGS.join(', ')}) are written by their commands, not by the form; ` +
+      'leave them as they are and put new notes under a heading of your own',
+  );
+}
+
+function guardedChange(
+  ledger: Ledger,
+  record: LedgerRecord,
+  merged: Record<string, unknown>,
+): string | undefined {
+  if (record.data.type !== 'work_item') return undefined;
+  const old = record.data;
+  if (STARTED_DONE_TEST.has(old.status) && merged.done_test !== old.done_test) {
+    return `the done test of ${record.id} cannot change while it is ${old.status}`;
+  }
+  if (STARTED_OPEN.has(old.status)) {
+    for (const key of STEP_SHAPE_FIELDS) {
+      if (merged[key] !== old[key]) {
+        return `the ${key} of ${record.id} cannot change while it is ${old.status}`;
+      }
+    }
+  }
+  if (old.kind === 'project' && merged.kind !== 'project') {
+    const started = ledger.records.find(
+      (r) =>
+        r.data.type === 'work_item' &&
+        r.data.parent === record.id &&
+        STARTED_OPEN.has(r.data.status),
+    );
+    if (started !== undefined) {
+      return `${record.id} has a started step (${started.id}), so it stays a project`;
+    }
+  }
+  const rank = (v: unknown): number => (RISK_CLASSES as readonly unknown[]).indexOf(v);
+  if (rank(merged.risk_class) < rank(old.risk_class)) {
+    return `the risk class of ${record.id} cannot be lowered from ${old.risk_class} here`;
+  }
+  return undefined;
+}
+
+/**
+ * Edit a spec, fact, surface, decision or work item from a form (REQ-308). Refuses, writing
+ * nothing, a missing or broken record, another type, a stale `base`, a key outside
+ * `EDIT_FIELDS`, a closed record, a change `brain guard` lists, a fact's claim, a schema problem
+ * or a new gate problem on the record. Never changes status.
+ */
+export async function updateRecord(
+  root: string,
+  id: string,
+  input: UpdateInput,
+  options: OperationOptions = {},
+): Promise<UpdateResult> {
+  const today = options.today ?? todayIso();
+  const ledger = await loadLedger(root);
+  requireConfig(ledger);
+  const record = findRecord(ledger, id);
+  if (!record) {
+    const invalid = ledger.invalidIds.includes(id);
+    throw new GateError(
+      invalid ? `${id} has schema errors; fix its file first` : `${id} not found`,
+      invalid ? ledger.loadIssues.filter((i) => i.id === id) : [],
+    );
+  }
+  if (!isEditType(record.type)) {
+    throw new GateError(`a ${record.type} is changed with its own command, not the edit form`);
+  }
+  await requireBase(root, id, input.base);
+  const fields = cleanEditFields(record.type, 'edit', input.fields ?? {});
+  const blocker = editBlocker(record);
+  if (blocker !== undefined) throw new GateError(blocker);
+  const merged: Record<string, unknown> = { ...record.data };
+  for (const [key, value] of Object.entries(fields)) {
+    if (value === null) Reflect.deleteProperty(merged, key);
+    else merged[key] = value;
+  }
+  const guarded = guardedChange(ledger, record, merged);
+  if (guarded !== undefined) throw new GateError(`${guarded}; a person changes it in the file`);
+  const body = input.body === undefined ? record.body : cleanBody(input.body);
+  requireSameTrail(id, record.body, body);
+  const unchanged =
+    stringifyRecord(merged, body) === stringifyRecord({ ...record.data }, record.body);
+  const file = recordFile(record.type, id);
+  if (unchanged) {
+    return { id, file, path: join(root, file), data: record.data, caused: [], unchanged: true };
+  }
+  const data = validateOrThrow({ ...merged, updated: today }, id);
+  const blocking = gateChange(ledger, data, body);
+  if (blocking.length > 0) throw new GateError(`refused to save ${id}`, blocking);
+  const caused = newIssues(
+    checkLedger(ledger, today),
+    checkLedger(withRecord(ledger, data, body), today),
+  ).filter((issue) => issue.id !== id);
+  await saveRecord(root, data, body);
+  return { id, file, path: join(root, file), data, caused, unchanged: false };
 }
