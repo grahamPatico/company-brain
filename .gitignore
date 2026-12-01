@@ -39,3 +39,5 @@ pnpm-debug.log*
 
 # The status page brain status-page writes by default (SPEC-0026): generated, not committed
 status-page/
+# Local signals (SPEC-0027): one machine's friction, never committed
+.brain/

@@ -6,7 +6,10 @@
  * The evidence rules, the plan and the Retro section parser are pure. `runRetro` is the only
  * function here that writes, and it writes only new work items through `proposeRecord`, the path
  * `ledger_propose` uses, plus its own lock file. Nothing here approves, rejects, closes, stops or
- * changes a record, reads a refusal count (none is recorded) or proposes a gate change by rule.
+ * changes a record or proposes a gate change by rule.
+ *
+ * With `withSignals` (SPEC-0027, REQ-494), four more rules read the local signal file and the
+ * rejected proposals in proposals/archive/. Gate refusals from signals are only counted (REQ-495).
  */
 import { unlink } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -17,6 +20,19 @@ import { nextId } from './ids.js';
 import { repeatReport } from './learning.js';
 import { gateChange, GateError, oneLine, proposeRecord, todayIso } from './operations.js';
 import { isIsoDate, validateRecordData, type Miss, type WorkItem } from './schemas.js';
+import { SEARCH_MAX_LIMIT, searchLedger } from './search.js';
+import {
+  normalizeQuery,
+  querySlug,
+  readRejections,
+  readSignals,
+  recordState,
+  signalsEnabled,
+  SIGNAL_GATES,
+  signalsInWindow,
+  type Rejection,
+  type Signal,
+} from './signals.js';
 import { stepSections } from './steps.js';
 import {
   allIds,
@@ -55,7 +71,14 @@ export const GATES_NOTE =
   'Gates: refused gate attempts are not logged, so retro cannot tell which gate catches nothing; a person who wants a gate removed or changed proposes it as a decision.';
 
 export const RETRO_RULES = ['repeat', 'no-check', 'sent-back'] as const;
-export type RetroRule = (typeof RETRO_RULES)[number];
+/** The rules `--with-signals` adds (SPEC-0027, REQ-494). None is keyed on a gate (REQ-495). */
+export const RETRO_SIGNAL_RULES = [
+  'hot-stale',
+  'missing-topic',
+  'flagged-fact',
+  'proposal-churn',
+] as const;
+export type RetroRule = (typeof RETRO_RULES)[number] | (typeof RETRO_SIGNAL_RULES)[number];
 
 /** One finding of the evidence rules (REQ-360). */
 export interface RetroFinding {
@@ -115,9 +138,13 @@ function isWorkItem(record: LedgerRecord): record is LedgerRecord<WorkItem> {
 
 // Anchored like SECTION_RE in steps.ts: a level-two heading, the word, one date, nothing else.
 const RETRO_SECTION_RE = /^## Retro (\d{4}-\d{2}-\d{2})[ \t]*$/gm;
-const KEY_RE = /^(repeat|no-check|sent-back):([A-Z]+-\d{4,})$/;
-// A Verification token may end in `#<n>` for the second and later fail on the same date.
-const TOKEN_RE = /^[A-Z]+-\d{4,}(?:@\d{4}-\d{2}-\d{2}(?:#[2-9]|#[1-9]\d+)?)?$/;
+// The signal rules of SPEC-0027 (REQ-494) add four keys; missing-topic names a query slug.
+const KEY_RE =
+  /^(?:(?:repeat|no-check|sent-back|hot-stale|flagged-fact|proposal-churn):[A-Z]+-\d{4,}|missing-topic:[\p{L}\p{N}]+(?:-[\p{L}\p{N}]+)*)$/u;
+// A Verification token may end in `#<n>` for the second and later fail on the same date. A
+// missing-topic token is `search@<date>`, with the same `#<n>` (REQ-494).
+const TOKEN_RE =
+  /^(?:[A-Z]+-\d{4,}(?:@\d{4}-\d{2}-\d{2}(?:#[2-9]|#[1-9]\d+)?)?|search@\d{4}-\d{2}-\d{2}(?:#[2-9]|#[1-9]\d+)?)$/;
 
 /** What a Retro section says, or why it cannot be read. */
 export type RetroRead =
@@ -419,6 +446,23 @@ const SENTENCES: Record<RetroRule, (f: RetroFinding, rootHasCheck: boolean) => s
     `${f.subject} is open and names no check. Decide whether its lesson should become a check that runs. Accepting this item starts spec-first work and changes no rule by itself.`,
   'sent-back': (f) =>
     `${f.subject} failed verification ${String(f.count)} times in the window. Decide whether its brief or done test should be tightened. Accepting this item starts spec-first work and changes no rule by itself.`,
+  'hot-stale': (f) =>
+    `${f.subject} was opened ${String(f.count)} times in the window while it was stale or out of sync, and it still is. Decide whether to verify it, change it or retire it. Accepting this item changes no record by itself.`,
+  'missing-topic': (f) =>
+    `The words "${f.subject}" were searched ${String(f.count)} times in the window and found nothing, and they still find nothing. Decide whether a record, or a word in an existing record, should cover them. Accepting this item changes no record by itself.`,
+  'flagged-fact': (f) =>
+    `A person flagged ${f.subject} as suspect ${String(f.count)} time(s) in the window. Decide whether to verify it, change it or retire it. Accepting this item changes no record by itself.`,
+  'proposal-churn': (f) =>
+    `${String(f.count)} proposals for ${f.subject} were rejected. Decide whether its spec, rules or wording should be made clearer so proposals for it stop missing. Accepting this item starts spec-first work and changes no rule by itself.`,
+};
+
+/** Where the evidence of a rule came from, written into the proposal body (SPEC-0027). */
+const LOCAL_SOURCE = 'Source: local signals on one machine (.brain/signals.jsonl)';
+const SOURCE_LINE: Partial<Record<RetroRule, string>> = {
+  'hot-stale': LOCAL_SOURCE,
+  'missing-topic': LOCAL_SOURCE,
+  'flagged-fact': LOCAL_SOURCE,
+  'proposal-churn': 'Source: rejected proposals in proposals/archive/',
 };
 
 /** The fields and body of the proposal for one finding ("The proposal record" in SPEC-0021). */
@@ -452,6 +496,7 @@ export function retroProposal(
     `Evidence: ${finding.evidence.join(', ')}`,
     `Window: ${since} to ${today}`,
     'Proposed by: brain retro',
+    ...(SOURCE_LINE[finding.rule] !== undefined ? [SOURCE_LINE[finding.rule] ?? ''] : []),
     '',
     oneLine(SENTENCES[finding.rule](finding, rootHasCheck)),
   );
@@ -485,6 +530,10 @@ export interface RetroRunOptions {
   as?: string;
   /** Plan and print only; write nothing. */
   dryRun?: boolean;
+  /** Also read local signals and rejected proposals (SPEC-0027, REQ-494). */
+  withSignals?: boolean;
+  /** The environment, for `BRAIN_NO_SIGNALS`; the process environment is always checked too. */
+  env?: Record<string, string | undefined>;
 }
 
 export type RetroOutcome =
@@ -532,6 +581,8 @@ export interface RetroResult {
   /** Paths, relative to the ledger root, of the files written. */
   files: string[];
   written: number;
+  /** With `withSignals`: the events read in the window and the refusal counts (REQ-495). */
+  signals?: RetroSignals;
 }
 
 function outcomeOf(mark: RetroMark, dryRun: boolean): RetroOutcome {
@@ -595,7 +646,15 @@ async function plan(
     );
   }
   const evidence = retroEvidence(ledger, since, today);
-  const planned = retroPlan(ledger, evidence.findings, today);
+  let signals: RetroSignals | undefined;
+  let findings = evidence.findings;
+  if (options.withSignals === true) {
+    const events = signalsEnabled(options.env ?? process.env) ? await readSignals(root) : [];
+    const fromSignals = signalEvidence(ledger, events, await readRejections(root), since, today);
+    findings = [...findings, ...fromSignals.findings];
+    signals = fromSignals.signals;
+  }
+  const planned = retroPlan(ledger, findings, today);
   const toWrite = planned.entries.filter((e) => e.mark === 'new');
 
   // Validate and gate every record before the first write (REQ-368).
@@ -669,5 +728,164 @@ async function plan(
     loadProblems,
     files,
     written: files.length,
+    ...(signals !== undefined ? { signals } : {}),
+  };
+}
+
+// ---------- the signal rules (SPEC-0027, REQ-494, REQ-495) ----------
+
+/** A fact or surface opened this many times while stale or out of sync is a finding. */
+export const RETRO_HOT_STALE_OPENS = 5;
+/** The same normalized query with this many zero-hit searches is a finding. */
+export const RETRO_MISSING_TOPIC_SEARCHES = 3;
+/** This many rejected proposals for one record is a finding. */
+export const RETRO_CHURN_REJECTIONS = 3;
+/** Rejections are counted over at least this many days to today. */
+export const RETRO_CHURN_DAYS = 30;
+
+/** The caveat printed with the gate refusal counts (REQ-495). */
+export const SIGNALS_GATE_CAVEAT =
+  'Counted on this machine only, from .brain/signals.jsonl; a refusal is the gate working, and retro never proposes changing a gate.';
+
+export interface RetroSignals {
+  /** Signal events dated in the window. */
+  events: number;
+  /** Gate refusals in the window, by gate. Counted only, never a finding. */
+  gateRefusals: Record<string, number>;
+  caveat: string;
+}
+
+function liveFactOrSurface(ledger: Ledger, id: string): LedgerRecord | undefined {
+  const record = ledger.records.find((r) => r.id === id);
+  if (record === undefined) return undefined;
+  if (record.type === 'fact' && record.data.status === 'current') return record;
+  if (record.type === 'surface' && record.data.status === 'active') return record;
+  return undefined;
+}
+
+function dayOf(signal: Signal): string {
+  return signal.ts.slice(0, 10);
+}
+
+function grouped<T>(items: readonly T[], key: (item: T) => string): [string, T[]][] {
+  const map = new Map<string, T[]>();
+  for (const item of items) {
+    const k = key(item);
+    map.set(k, [...(map.get(k) ?? []), item]);
+  }
+  return [...map].sort(([a], [b]) => a.localeCompare(b));
+}
+
+type OpenSignal = Extract<Signal, { kind: 'record_open' }>;
+type ZeroSignal = Extract<Signal, { kind: 'search_zero' }>;
+type FlagSignal = Extract<Signal, { kind: 'fact_flag' }>;
+
+/**
+ * The findings of the four signal rules for the window `since` to `today`, and the gate refusal
+ * counts (REQ-494, REQ-495). Pure: the caller reads the signals and the rejections. No rule is
+ * keyed on a gate.
+ */
+export function signalEvidence(
+  ledger: Ledger,
+  events: readonly Signal[],
+  rejections: readonly Rejection[],
+  since: string,
+  today: string,
+): { findings: RetroFinding[]; signals: RetroSignals } {
+  const inside = signalsInWindow(events, since, today);
+  const findings: RetroFinding[] = [];
+
+  // hot-stale: opened 5 or more times while stale or out of sync, and still so today.
+  const opens = inside.filter(
+    (e): e is OpenSignal => e.kind === 'record_open' && (e.stale || e.out_of_sync),
+  );
+  for (const [id, list] of grouped(opens, (e) => e.id)) {
+    if (list.length < RETRO_HOT_STALE_OPENS) continue;
+    const record = liveFactOrSurface(ledger, id);
+    if (record === undefined) continue;
+    const state = recordState(ledger, id, today);
+    if (!state.stale && !state.out_of_sync) continue;
+    findings.push({
+      rule: 'hot-stale',
+      key: `hot-stale:${id}`,
+      evidence: failTokens(id, list.map(dayOf)),
+      title: `Retro: verify or update ${id} (opened ${String(list.length)} times while stale)`,
+      subject: id,
+      ...optionalOwner(presentPerson(ledger, record.data.owner)),
+      count: list.length,
+    });
+  }
+
+  // missing-topic: the same normalized query found nothing 3 or more times, and still does.
+  const zero = inside.filter((e): e is ZeroSignal => e.kind === 'search_zero');
+  for (const [query, list] of grouped(zero, (e) => normalizeQuery(e.query))) {
+    if (list.length < RETRO_MISSING_TOPIC_SEARCHES) continue;
+    const slug = querySlug(query);
+    if (slug === '') continue;
+    // A retro proposal for this topic names the words in its title; it is not an answer, so it
+    // does not count as a hit (otherwise the next run would drop the key instead of deduping it).
+    const own = new RegExp(`^Retro-key: missing-topic:${slug}$`, 'mu');
+    const answered = searchLedger(ledger, query, { limit: SEARCH_MAX_LIMIT }).hits.some(
+      (hit) => !own.test(ledger.records.find((r) => r.id === hit.id)?.body ?? ''),
+    );
+    if (answered) continue;
+    const shown = oneLine(query).replace(/"/g, "'");
+    findings.push({
+      rule: 'missing-topic',
+      key: `missing-topic:${slug}`,
+      evidence: failTokens('search', list.map(dayOf)),
+      title: `Retro: add a record or alias for "${shown}" (${String(list.length)} zero-hit searches)`,
+      subject: shown,
+      count: list.length,
+    });
+  }
+
+  // flagged-fact: a person flagged a current fact or an active surface.
+  const flags = inside.filter((e): e is FlagSignal => e.kind === 'fact_flag');
+  for (const [id, list] of grouped(flags, (e) => e.id)) {
+    const record = liveFactOrSurface(ledger, id);
+    if (record === undefined) continue;
+    const reasons = [...new Set(list.map((f) => f.reason_code as string))].sort();
+    findings.push({
+      rule: 'flagged-fact',
+      key: `flagged-fact:${id}`,
+      evidence: failTokens(id, list.map(dayOf)),
+      title: `Retro: check flagged record ${id} (${reasons.join(', ')})`,
+      subject: id,
+      ...optionalOwner(presentPerson(ledger, record.data.owner)),
+      count: list.length,
+    });
+  }
+
+  // proposal-churn: 3 or more rejected proposals for one record, in the window or 30 days.
+  const thirty = addDays(today, -(RETRO_CHURN_DAYS - 1));
+  const churnFrom = since < thirty ? since : thirty;
+  const rejected = rejections.filter((r) => r.on >= churnFrom && r.on <= today);
+  for (const [id, list] of grouped(rejected, (r) => r.target)) {
+    if (list.length < RETRO_CHURN_REJECTIONS) continue;
+    const record = ledger.records.find((r) => r.id === id);
+    if (record === undefined) continue;
+    findings.push({
+      rule: 'proposal-churn',
+      key: `proposal-churn:${id}`,
+      evidence: failTokens(
+        id,
+        list.map((r) => r.on),
+      ),
+      title: `Retro: clarify spec or rules for ${id} (${String(list.length)} rejected proposals)`,
+      subject: id,
+      ...optionalOwner(presentPerson(ledger, record.data.owner)),
+      count: list.length,
+    });
+  }
+
+  const gateRefusals: Record<string, number> = {};
+  for (const gate of SIGNAL_GATES) {
+    const n = inside.filter((e) => e.kind === 'gate_refusal' && e.gate === gate).length;
+    if (n > 0) gateRefusals[gate] = n;
+  }
+  return {
+    findings: findings.sort(byEvidence),
+    signals: { events: inside.length, gateRefusals, caveat: SIGNALS_GATE_CAVEAT },
   };
 }

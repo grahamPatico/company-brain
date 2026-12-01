@@ -65,6 +65,13 @@ import {
   isTodoHorizon,
   searchLedger,
   searchLimit,
+  FLAG_REASONS,
+  recordSignal,
+  recordState,
+  refusalSignals,
+  signalsEnabled,
+  type FlagReason,
+  type SignalInput,
 } from '@company-brain/ledger';
 
 export interface WorkspaceOptions {
@@ -78,6 +85,8 @@ export interface WorkspaceOptions {
   today?: string;
   /** Override the per-launch write token, for tests. */
   token?: string;
+  /** The environment, for `BRAIN_NO_SIGNALS` (SPEC-0027); the process environment is checked too. */
+  env?: Record<string, string | undefined>;
 }
 
 export interface Workspace {
@@ -99,6 +108,8 @@ const MAX_BODY = 64 * 1024;
 const MAX_RECORD_BODY = 256 * 1024;
 /** The write routes of SPEC-0019, which need a present, matching Origin (REQ-316). */
 const EDIT_ROUTES: ReadonlySet<string> = new Set(['create', 'save', 'change', 'verify']);
+/** Flag suspect (SPEC-0027, REQ-492) takes the same Origin check, and writes only a signal. */
+const FLAG_ROUTE = 'flag';
 /** The top-level keys each edit route takes; any other key is refused (REQ-317). */
 const ROUTE_KEYS: Readonly<Record<string, readonly string[]>> = {
   create: ['type', 'fields', 'body'],
@@ -262,6 +273,16 @@ export async function startWorkspace(options: WorkspaceOptions): Promise<Workspa
   const token = options.token ?? randomBytes(24).toString('hex');
   const opsFor = (): OperationOptions => (options.today ? { today: options.today } : {});
   const todayFor = (): string => options.today ?? todayIso();
+  const env = options.env ?? process.env;
+  /** Record a local signal (SPEC-0027, REQ-491). Never fails the request. */
+  const signal = (input: SignalInput): Promise<boolean> =>
+    recordSignal(options.root, input, {
+      env,
+      ...(options.today !== undefined ? { today: options.today } : {}),
+    });
+  const noteRefusal = async (error: GateError): Promise<void> => {
+    for (const event of refusalSignals(error.issues, 'app')) await signal(event);
+  };
   let port = options.port ?? 0;
 
   const allowedHosts = (): Set<string> =>
@@ -423,6 +444,7 @@ export async function startWorkspace(options: WorkspaceOptions): Promise<Workspa
       }
       if (error instanceof InputError) throw new HttpError(400, error.message);
       if (error instanceof GateError) {
+        await noteRefusal(error);
         json(res, 409, {
           error: error.message.split('\n')[0],
           issues: error.issues.map((i) => formatIssue(i)),
@@ -437,6 +459,39 @@ export async function startWorkspace(options: WorkspaceOptions): Promise<Workspa
       }
       throw error;
     }
+  };
+
+  /** Flag suspect (SPEC-0027, REQ-492): one local signal; the record is never touched. */
+  const handleFlag = async (
+    res: ServerResponse,
+    id: string | undefined,
+    body: Record<string, unknown>,
+  ): Promise<void> => {
+    for (const key of Object.keys(body)) {
+      if (key !== 'reason' && key !== 'note') {
+        throw new HttpError(400, `${key} is not a field this route takes`);
+      }
+    }
+    if (id === undefined) throw new HttpError(400, 'flag needs a FACT or SURF id in the path');
+    const reason = str(body, 'reason');
+    if (reason === undefined || !(FLAG_REASONS as readonly string[]).includes(reason)) {
+      throw new HttpError(400, `reason must be one of ${FLAG_REASONS.join(', ')}`);
+    }
+    const ledger = await loadLedger(options.root);
+    const record = ledger.records.find((r) => r.id === id);
+    const live =
+      (record?.type === 'fact' && record.data.status === 'current') ||
+      (record?.type === 'surface' && record.data.status === 'active');
+    if (!live) throw new HttpError(400, `${id} is not a current fact or an active surface`);
+    const note = str(body, 'note');
+    const recorded = await signal({
+      kind: 'fact_flag',
+      source: 'app',
+      id,
+      reason_code: reason as FlagReason,
+      ...(note !== undefined ? { note } : {}),
+    });
+    json(res, 200, { ok: true, id, recorded, recording: signalsEnabled(env) });
   };
 
   const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
@@ -509,16 +564,18 @@ export async function startWorkspace(options: WorkspaceOptions): Promise<Workspa
         const status = url.searchParams.get('status') ?? undefined;
         const owner = url.searchParams.get('owner') ?? undefined;
         const limit = Number(url.searchParams.get('limit') ?? '20');
-        json(
-          res,
-          200,
-          searchLedger(ledger, url.searchParams.get('q') ?? '', {
-            ...(type !== undefined && isRecordType(type) ? { type } : {}),
-            ...(status !== undefined ? { status } : {}),
-            ...(owner !== undefined ? { owner } : {}),
-            limit: searchLimit(limit, 50),
-          }),
-        );
+        const q = url.searchParams.get('q') ?? '';
+        const result = searchLedger(ledger, q, {
+          ...(type !== undefined && isRecordType(type) ? { type } : {}),
+          ...(status !== undefined ? { status } : {}),
+          ...(owner !== undefined ? { owner } : {}),
+          limit: searchLimit(limit, 50),
+        });
+        // A zero-hit query is a local signal (SPEC-0027, REQ-491); the answer is unchanged.
+        if (result.total === 0 && q.trim() !== '') {
+          await signal({ kind: 'search_zero', source: 'app', query: q });
+        }
+        json(res, 200, result);
         return;
       }
       if (path === '/api/todo') {
@@ -561,6 +618,15 @@ export async function startWorkspace(options: WorkspaceOptions): Promise<Workspa
           .filter((r) => r.id !== record.id && text(r).includes(`"${record.id}"`))
           .map((r) => ({ id: r.id, type: r.type, title: r.data.title, status: r.data.status }));
         const blocker = editBlocker(record);
+        // The record view, not the edit forms, is an open (SPEC-0027, REQ-491).
+        if (url.searchParams.get('view') === '1' && signalsEnabled(env)) {
+          await signal({
+            kind: 'record_open',
+            source: 'app',
+            id: record.id,
+            ...recordState(ledger, record.id, todayFor()),
+          });
+        }
         json(res, 200, {
           id: record.id,
           type: record.type,
@@ -609,7 +675,8 @@ export async function startWorkspace(options: WorkspaceOptions): Promise<Workspa
     // Writes come only from this page: same origin, JSON, and the per-launch token.
     const origin = req.headers.origin;
     const editRoute = action?.[1] !== undefined && EDIT_ROUTES.has(action[1]);
-    if (editRoute) {
+    const flagRoute = action?.[1] === FLAG_ROUTE;
+    if (editRoute || flagRoute) {
       // The edit routes need an Origin, and it must be this workspace (REQ-316).
       if (origin === undefined || ![...allowedHosts()].some((h) => origin === `http://${h}`)) {
         throw new HttpError(403, 'writes from another origin, or with no origin, are refused');
@@ -629,6 +696,10 @@ export async function startWorkspace(options: WorkspaceOptions): Promise<Workspa
     const id = action[2];
     if (editRoute) {
       await handleEdit(res, action[1], id, body);
+      return;
+    }
+    if (flagRoute) {
+      await handleFlag(res, id, body);
       return;
     }
     const needId = (): string => {
@@ -744,8 +815,9 @@ export async function startWorkspace(options: WorkspaceOptions): Promise<Workspa
   };
 
   const server = createServer((req, res) => {
-    handle(req, res).catch((error: unknown) => {
+    handle(req, res).catch(async (error: unknown) => {
       if (error instanceof GateError) {
+        await noteRefusal(error);
         json(res, 409, { error: error.message, issues: error.issues.map((i) => formatIssue(i)) });
       } else if (error instanceof HttpError) {
         json(res, error.status, { error: error.message });

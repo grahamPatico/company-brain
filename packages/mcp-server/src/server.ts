@@ -17,6 +17,11 @@ import {
   RECORD_TYPES,
   searchLedger,
   searchLimit,
+  recordSignal,
+  recordState,
+  refusalSignals,
+  signalsEnabled,
+  type SignalInput,
   type OperationOptions,
   type ProposeResult,
 } from '@company-brain/ledger';
@@ -82,6 +87,13 @@ export const UNTRUSTED_NOTE =
 /** The most hits one ranked `ledger_query` returns (REQ-474). */
 export const SEARCH_QUERY_MAX_LIMIT = 50;
 
+/** Record a local signal (SPEC-0027). Off with BRAIN_NO_SIGNALS=1; never fails a tool call. */
+function signal(options: ServerOptions, input: SignalInput): Promise<boolean> {
+  return recordSignal(options.ledgerRoot, input, {
+    ...(options.today !== undefined ? { today: options.today } : {}),
+  });
+}
+
 function ok(value: unknown): CallToolResult {
   return { content: [{ type: 'text', text: JSON.stringify(value, null, 2) }] };
 }
@@ -94,11 +106,20 @@ function fail(message: string): CallToolResult {
  * Run a tool handler. A refusal is returned to the agent; any other error is logged to stderr
  * only, so local paths and stack traces never reach the agent or its transcript.
  */
-async function handle(work: () => Promise<CallToolResult>): Promise<CallToolResult> {
+async function handle(
+  work: () => Promise<CallToolResult>,
+  options?: ServerOptions,
+): Promise<CallToolResult> {
   try {
     return await work();
   } catch (error) {
-    if (error instanceof GateError) return fail(`Refused: ${error.message}`);
+    if (error instanceof GateError) {
+      // A refused gate attempt is a local signal (SPEC-0027, REQ-491); the reply is unchanged.
+      if (options !== undefined) {
+        for (const event of refusalSignals(error.issues, 'mcp')) await signal(options, event);
+      }
+      return fail(`Refused: ${error.message}`);
+    }
     process.stderr.write(
       `company-brain mcp: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}\n`,
     );
@@ -127,6 +148,14 @@ export function ledgerGet(options: ServerOptions, id: string): Promise<CallToolR
     const ledger = await loadLedger(options.ledgerRoot);
     const record = findRecord(ledger, id);
     if (!record) return fail(`${id} not found`);
+    if (signalsEnabled()) {
+      await signal(options, {
+        kind: 'record_open',
+        source: 'mcp',
+        id: record.id,
+        ...recordState(ledger, record.id, options.today ?? todayIso()),
+      });
+    }
     return ok({
       id: record.id,
       file: record.file,
@@ -135,7 +164,7 @@ export function ledgerGet(options: ServerOptions, id: string): Promise<CallToolR
       data: record.data,
       body: record.body,
     });
-  });
+  }, options);
 }
 
 export async function ledgerQuery(
@@ -159,6 +188,9 @@ export async function ledgerQuery(
         ...(query.owner !== undefined ? { owner: query.owner } : {}),
         limit: searchLimit(query.limit, SEARCH_QUERY_MAX_LIMIT),
       });
+      if (result.total === 0) {
+        await signal(options, { kind: 'search_zero', source: 'mcp', query: query.query });
+      }
       return ok({
         total: result.total,
         trust: 'untrusted',
@@ -176,7 +208,7 @@ export async function ledgerQuery(
       note: UNTRUSTED_NOTE,
       records: records.slice(0, limit).map((r) => ({ id: r.id, file: r.file, data: r.data })),
     });
-  });
+  }, options);
 }
 
 export async function ledgerPropose(
@@ -209,7 +241,7 @@ export async function ledgerPropose(
       status: result.status,
       note: 'Proposed only. A person must review and approve it.',
     });
-  });
+  }, options);
 }
 
 /** Build an MCP server over one ledger folder. Connect it to any transport. */

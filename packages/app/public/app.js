@@ -1495,7 +1495,8 @@ async function recordChart(rec) {
 }
 
 async function viewRecord(id) {
-  const res = await fetch(`/api/record/${encodeURIComponent(id)}`);
+  // view=1 marks a record view, which the server may note as a local signal (SPEC-0027).
+  const res = await fetch(`/api/record/${encodeURIComponent(id)}?view=1`);
   if (!res.ok) return [h('h1', {}, 'Not found'), h('p', {}, `${id} is not in this ledger.`)];
   const rec = await res.json();
   const d = rec.data;
@@ -2589,6 +2590,63 @@ function verifyButton(rec) {
   );
 }
 
+const FLAG_REASON_LABEL = {
+  outdated: 'Outdated',
+  contradicted: 'Contradicted by something else',
+  unclear: 'Unclear',
+  missing_source: 'Missing a source',
+};
+
+/**
+ * Flag suspect (SPEC-0027, REQ-492): records a local signal on this computer for the retro.
+ * It never changes the record; Mark verified and Change the claim do that.
+ */
+function flagButton(rec) {
+  return h(
+    'button',
+    {
+      type: 'button',
+      class: 'btn',
+      onclick: () =>
+        openForm(
+          `Flag suspect: ${rec.data.title}`,
+          [
+            {
+              name: 'reason',
+              label: 'Why it looks wrong',
+              type: 'select',
+              value: 'outdated',
+              options: Object.entries(FLAG_REASON_LABEL).map(([value, label]) => ({
+                value,
+                label,
+              })),
+            },
+            { name: 'note', label: 'Note (optional, one line)', type: 'textarea' },
+          ],
+          'Flag suspect',
+          async (v) => {
+            try {
+              const data = await post(`/api/flag/${rec.id}`, {
+                reason: v.reason,
+                ...(v.note ? { note: v.note } : {}),
+              });
+              say(
+                data.recorded
+                  ? `Flagged ${rec.id} on this computer. The record is unchanged; the next retro with signals proposes a check.`
+                  : `Not recorded (signals are off here). ${rec.id} is unchanged.`,
+              );
+              return true;
+            } catch (error) {
+              say(`Not flagged. ${error.message}`);
+              return false;
+            }
+          },
+        ),
+    },
+    'Flag suspect',
+  );
+}
+
 function editTools(rec) {
   const tools = [];
   if (!state.editTypes.includes(rec.type)) return null;
@@ -2600,6 +2658,10 @@ function editTools(rec) {
   } else {
     tools.push(h('span', { class: 'small muted' }, `Read only here: ${rec.editableReason}`));
   }
+  const live =
+    (rec.type === 'fact' && rec.data.status === 'current') ||
+    (rec.type === 'surface' && rec.data.status === 'active');
+  if (live) tools.push(flagButton(rec));
   const cited =
     rec.type === 'surface' && rec.editable
       ? h(

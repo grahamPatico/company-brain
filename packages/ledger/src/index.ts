@@ -29,3 +29,4 @@ export * from './todo.js';
 export * from './visuals.js';
 export * from './goal-plan.js';
 export * from './status-page.js';
+export * from './signals.js';
