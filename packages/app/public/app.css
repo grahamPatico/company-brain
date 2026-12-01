@@ -628,3 +628,30 @@ dialog::backdrop {
     animation: none !important;
   }
 }
+
+/* Create and edit forms (SPEC-0019) */
+.edit-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 760px;
+}
+.edit-form .body-input {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 14px;
+  min-height: 240px;
+  resize: vertical;
+}
+.edit-form .preview {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 10px 12px;
+  min-height: 240px;
+}
+.edit-form .form-error p {
+  margin: 0 0 4px;
+}
+a.btn {
+  display: inline-block;
+  text-decoration: none;
+}

@@ -1357,7 +1357,9 @@ async function viewRecord(id) {
           warnings.map((i) => h('div', { class: 'small' }, h('strong', {}, 'Warning: '), i.text)),
         )
       : null,
+    saveNoteBlock(id),
     rec.type === 'work_item' && item ? workActions(item) : null,
+    editTools(rec),
     h('dl', { class: 'props' }, props),
     h(
       'div',
@@ -1394,7 +1396,7 @@ async function viewRecord(id) {
     h(
       'p',
       { class: 'small muted' },
-      'To change the text of this record, edit its file or ask an agent to propose a change. The workspace changes status, plans and triage.',
+      'Edit changes the fields and notes of a plan, fact, tracked page, decision or work item. Status changes only through the buttons above; approving a plan or agreeing a decision is done by a person in the file.',
     ),
   ];
 }
@@ -1878,6 +1880,550 @@ async function viewDigest() {
   ];
 }
 
+// ---------- create and edit (SPEC-0019) ----------
+// The forms are driven by state.editFields, the one table the server checks too. They never
+// send a status: a new record gets its type's default and an edit keeps the status it has.
+// Record text is shown through h() and markdown(), which make text nodes only.
+
+const STALE_MESSAGE =
+  'This record changed since you opened it. Your text is still here. Open the current version, copy across what you need, then reload.';
+const EDIT_TYPE_LABEL = {
+  spec: 'Plan (spec)',
+  fact: 'Fact',
+  surface: 'Tracked page',
+  decision: 'Decision',
+  work_item: 'Work item',
+};
+const DEFAULT_STATUS = {
+  spec: 'draft',
+  fact: 'current',
+  surface: 'active',
+  decision: 'proposed',
+  work_item: 'proposed',
+};
+/** Set while a form holds text that is not saved, so leaving asks first (REQ-322). */
+let unsaved = false;
+/** What the last save said, shown once on the record page after it ("saved, and note"). */
+let saveNote = null;
+
+function peopleOptions(withRoles) {
+  const people = state.people.map((p) => ({ value: p, label: p }));
+  const roles = withRoles
+    ? state.roles.map((r) => ({ value: `role:${r.name}`, label: `${r.name} (${r.holder})` }))
+    : [];
+  return [...people, ...roles];
+}
+
+/** One labelled control for one field of EDIT_FIELDS (REQ-320). */
+function fieldControl(f, value) {
+  const id = `e-${f.name}`;
+  const base = { id, name: f.name, 'aria-describedby': `${id}-err` };
+  // A checker of `proof` is shown as text with no control, so the form can neither send it nor
+  // swap it for a person by accident; a person changes checker mode in the file (REQ-320).
+  if (f.kind === 'person' && value === 'proof') {
+    return h(
+      'p',
+      { class: 'small', id },
+      `${f.label}: `,
+      h('strong', {}, 'proof'),
+      ' (checker mode; a person changes it in the file, not here)',
+    );
+  }
+  let input;
+  if (f.kind === 'select' || f.kind === 'person' || f.kind === 'handle') {
+    const options =
+      f.kind === 'select'
+        ? f.options.map((o) => ({ value: o, label: o.replace(/_/g, ' ') }))
+        : peopleOptions(f.kind === 'person');
+    // `proof` is never offered: checker mode is set by a person in the file.
+    const shownOptions = options.filter((o) => o.value !== 'proof');
+    if (value !== undefined && !shownOptions.some((o) => o.value === value) && value !== 'proof')
+      shownOptions.push({ value, label: value });
+    input = h(
+      'select',
+      base,
+      f.required ? null : h('option', { value: '' }, '(none)'),
+      shownOptions.map((o) =>
+        h('option', { value: o.value, selected: o.value === value }, o.label),
+      ),
+    );
+  } else if (f.kind === 'date') {
+    input = h('input', { ...base, type: 'date', value: value || '' });
+  } else if (f.kind === 'number') {
+    input = h('input', { ...base, type: 'number', min: 1, step: 1, value: value ?? '' });
+  } else if (f.kind === 'id' || f.kind === 'ids') {
+    const listId = `${id}-list`;
+    input = [
+      h('input', {
+        ...base,
+        type: 'text',
+        list: listId,
+        autocomplete: 'off',
+        placeholder: f.kind === 'ids' ? `${f.prefix}-0001, ${f.prefix}-0002` : `${f.prefix}-0001`,
+        value: Array.isArray(value) ? value.join(', ') : value || '',
+      }),
+      h(
+        'datalist',
+        { id: listId },
+        state.records
+          .filter((r) => r.id.startsWith(`${f.prefix}-`))
+          .map((r) => h('option', { value: r.id }, `${r.id} ${r.title}`)),
+      ),
+    ];
+  } else if (f.long) {
+    input = h('textarea', { ...base, rows: 2 }, value || '');
+  } else {
+    input = h('input', { ...base, type: 'text', value: value || '' });
+  }
+  return h(
+    'label',
+    { for: id },
+    `${f.label}${f.required ? '' : ' (optional)'}`,
+    input,
+    h('span', { class: 'error', id: `${id}-err`, 'data-field': f.name }),
+  );
+}
+
+/** A copy without the fields left empty. */
+function withoutEmpty(values) {
+  return Object.fromEntries(Object.entries(values).filter(([, v]) => v !== null));
+}
+
+/** The values of the form's controls, with an empty box sent as null (remove the field). */
+function readFields(form, fields) {
+  const out = {};
+  for (const f of fields) {
+    const el = form.elements.namedItem(f.name);
+    if (!el) continue;
+    const v = el.value.trim();
+    if (v === '') out[f.name] = null;
+    else if (f.kind === 'number') out[f.name] = Number(v);
+    else if (f.kind === 'ids') out[f.name] = v.split(/[\s,]+/).filter(Boolean);
+    else out[f.name] = v;
+  }
+  return out;
+}
+
+/** A field's stored value in the form `readFields` gives, so the two can be compared. */
+function asSent(f, value) {
+  if (value === undefined || value === null || value === '') return null;
+  if (f.kind === 'ids') return (Array.isArray(value) ? value : [value]).map(String);
+  if (f.kind === 'number') return Number(value);
+  return String(value).trim();
+}
+
+/** Only the fields the person changed, so a save never rewrites a value nobody touched (REQ-320). */
+function changedFields(sent, data, fields) {
+  const out = {};
+  for (const f of fields) {
+    if (!(f.name in sent)) continue;
+    const was = asSent(f, data[f.name]);
+    const now = sent[f.name];
+    if (JSON.stringify(was) !== JSON.stringify(now)) out[f.name] = now;
+  }
+  return out;
+}
+
+/** The body box: a textarea, a count against the limit and a Preview (REQ-321). */
+function bodyEditor(text) {
+  const max = state.bodyMaxChars;
+  const area = h('textarea', {
+    id: 'e-body',
+    name: 'body',
+    rows: 14,
+    class: 'body-input',
+    'aria-describedby': 'e-body-count',
+  });
+  area.value = text || '';
+  const count = h('span', { id: 'e-body-count', class: 'small muted' });
+  const preview = h('div', { class: 'body preview', hidden: true, 'aria-live': 'polite' });
+  const toggle = h('button', { type: 'button', class: 'btn', 'aria-pressed': 'false' }, 'Preview');
+  const recount = () => {
+    count.textContent = `${area.value.length.toLocaleString()} of ${max.toLocaleString()} characters`;
+    count.className = area.value.length > max ? 'small error' : 'small muted';
+  };
+  area.addEventListener('input', recount);
+  toggle.addEventListener('click', () => {
+    const show = preview.hidden;
+    preview.hidden = !show;
+    area.hidden = show;
+    toggle.textContent = show ? 'Write' : 'Preview';
+    toggle.setAttribute('aria-pressed', String(show));
+    if (show) {
+      preview.replaceChildren(
+        ...(area.value.trim()
+          ? markdown(area.value)
+          : [h('p', { class: 'muted' }, 'Nothing yet.')]),
+      );
+    }
+  });
+  recount();
+  return h(
+    'div',
+    { class: 'fields' },
+    h('label', { for: 'e-body' }, 'Notes (Markdown)', area),
+    preview,
+    h('div', { class: 'row' }, toggle, count),
+  );
+}
+
+/** Post a form, showing refusals in place and keeping everything typed (REQ-322). */
+async function sendForm(form, path, payload) {
+  const errorBox = form.querySelector('.form-error');
+  for (const el of form.querySelectorAll('[data-field]')) el.textContent = '';
+  errorBox.replaceChildren();
+  const res = await fetch(path, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-brain-token': TOKEN },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json().catch(() => ({ error: 'the workspace did not answer' }));
+  if (res.ok) return data;
+  if (data.stale) {
+    const id = path.split('/').pop();
+    errorBox.replaceChildren(
+      h('p', {}, STALE_MESSAGE),
+      h(
+        'a',
+        { href: `/#r/${id}`, target: '_blank', rel: 'noopener' },
+        'Open the current version in a new tab',
+      ),
+    );
+    say(`Not saved. ${STALE_MESSAGE}`);
+    return null;
+  }
+  for (const [field, message] of Object.entries(data.fields || {})) {
+    const slot = form.querySelector(`[data-field="${field}"]`);
+    if (slot) slot.textContent = message;
+  }
+  errorBox.replaceChildren(
+    h('p', {}, `Not saved. ${data.error}`),
+    (data.issues || []).length
+      ? h(
+          'ul',
+          {},
+          data.issues.map((i) => h('li', {}, i)),
+        )
+      : null,
+  );
+  say(
+    `Not saved. ${data.error}${data.issues && data.issues.length ? `: ${data.issues.join('; ')}` : ''}`,
+  );
+  return null;
+}
+
+/** Remember warnings, problems caused elsewhere and the impact, to show after the save. */
+function noteSaved(id, data, what) {
+  const notes = [...(data.warnings || []), ...(data.caused || [])];
+  saveNote = { id, what, notes, impact: data.impact || null };
+  say(notes.length ? `${what}, and note: ${notes.join('; ')}` : what);
+}
+
+function saveNoteBlock(id) {
+  if (!saveNote || saveNote.id !== id) return null;
+  const note = saveNote;
+  saveNote = null;
+  return h(
+    'div',
+    { class: 'notice' },
+    h('p', {}, h('strong', {}, note.notes.length ? `${note.what}, and note:` : note.what)),
+    note.notes.length
+      ? h(
+          'ul',
+          {},
+          note.notes.map((n) => h('li', { class: 'small' }, n)),
+        )
+      : null,
+    note.impact ? impactList(note.impact, 'Pages that repeat this fact') : null,
+  );
+}
+
+function impactList(impact, title) {
+  if (!impact.surfaces.length)
+    return h('p', { class: 'small muted' }, 'No tracked page cites this fact.');
+  return h(
+    'div',
+    {},
+    h('p', { class: 'small' }, title),
+    h(
+      'ul',
+      { class: 'rows' },
+      impact.surfaces.map((s) =>
+        h(
+          'li',
+          { class: 'row-item' },
+          h(
+            'div',
+            { class: 'row-main' },
+            link(s.id, s.location),
+            h(
+              'div',
+              { class: 'row-meta' },
+              h('span', { class: 'id' }, s.id),
+              h('span', {}, `Owner ${whoName(s.owner)}`),
+              s.inSync ? tag('In sync', 'good') : tag('OUT OF SYNC: check this page', 'bad'),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/** The New and Edit form for the five types (REQ-320). `rec` is the record when editing. */
+function recordForm(type, rec) {
+  const mode = rec ? 'edit' : 'create';
+  const fields = state.editFields[type].filter((f) => f[mode]);
+  const data = rec ? rec.data : {};
+  const values = (f) =>
+    data[f.name] !== undefined ? data[f.name] : f.name === 'owner' ? person : undefined;
+  const form = h(
+    'form',
+    { class: 'edit-form', novalidate: true },
+    h(
+      'p',
+      { class: 'small muted' },
+      'Status: ',
+      statusTag(rec ? data.status : DEFAULT_STATUS[type]),
+      rec
+        ? ' (the form never changes status)'
+        : ' (every new record starts here; the form never sets status)',
+    ),
+    h(
+      'div',
+      { class: 'fields' },
+      fields.map((f) => fieldControl(f, values(f))),
+    ),
+    bodyEditor(rec ? rec.body : ''),
+    h('div', { class: 'form-error error', role: 'alert' }),
+    h(
+      'div',
+      { class: 'row end' },
+      h('a', { class: 'btn', href: rec ? `#r/${rec.id}` : '#today' }, 'Cancel'),
+      h('button', { type: 'submit', class: 'btn primary' }, rec ? 'Save' : 'Create'),
+    ),
+  );
+  form.addEventListener('input', () => {
+    unsaved = true;
+  });
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const sent = readFields(form, fields);
+    const body = form.elements.namedItem('body').value;
+    let data;
+    if (rec) {
+      data = await sendForm(form, `/api/save/${rec.id}`, {
+        fields: changedFields(sent, rec.data, fields),
+        body,
+        base: rec.digest,
+      });
+    } else {
+      data = await sendForm(form, '/api/create', { type, fields: withoutEmpty(sent), body });
+    }
+    if (!data) return;
+    unsaved = false;
+    noteSaved(
+      data.id,
+      data,
+      data.unchanged
+        ? `Nothing changed in ${data.id}`
+        : rec
+          ? `Saved ${data.id}`
+          : `Created ${data.id}${data.linked ? ` and linked it from ${data.linked}` : ''}`,
+    );
+    await load();
+    location.hash = `#r/${data.id}`;
+  });
+  return form;
+}
+
+async function viewNew(type) {
+  if (!state.editTypes.includes(type)) return viewNewPicker();
+  return [h('h1', {}, `New ${EDIT_TYPE_LABEL[type].toLowerCase()}`), recordForm(type, null)];
+}
+
+function viewNewPicker() {
+  return [
+    h('h1', {}, 'New'),
+    h('p', { class: 'muted' }, 'What do you want to write?'),
+    h(
+      'ul',
+      { class: 'rows' },
+      state.editTypes.map((t) =>
+        h(
+          'li',
+          { class: 'row-item' },
+          h('a', { href: `#new/${t}`, class: 'row-title' }, EDIT_TYPE_LABEL[t]),
+        ),
+      ),
+    ),
+  ];
+}
+
+async function fetchRecord(id) {
+  const res = await fetch(`/api/record/${encodeURIComponent(id)}`);
+  return res.ok ? res.json() : null;
+}
+
+async function viewEdit(id) {
+  const rec = await fetchRecord(id);
+  if (!rec) return [h('h1', {}, 'Not found'), h('p', {}, `${id} is not in this ledger.`)];
+  if (!rec.editable)
+    return [
+      h('h1', {}, `Edit ${id}`),
+      h('p', { class: 'notice' }, rec.editableReason),
+      h('a', { href: `#r/${id}` }, 'Back to the record'),
+    ];
+  return [
+    h('p', { class: 'muted small' }, `${TYPE_LABEL[rec.type]} · `, h('span', { class: 'id' }, id)),
+    h('h1', {}, `Edit: ${rec.data.title}`),
+    rec.type === 'fact'
+      ? h(
+          'p',
+          { class: 'small muted' },
+          'To change the claim itself, use ',
+          h('a', { href: `#change/${id}` }, 'Change the claim'),
+          ', which keeps the old claim and a reason.',
+        )
+      : null,
+    recordForm(rec.type, rec),
+  ];
+}
+
+/** Change a fact's claim through changeFact, with the surfaces shown before and after (REQ-323). */
+async function viewChange(id) {
+  const rec = await fetchRecord(id);
+  if (!rec || rec.type !== 'fact')
+    return [h('h1', {}, 'Not a fact'), h('p', {}, `${id} is not a fact in this ledger.`)];
+  const impact = await (await fetch(`/api/impact/${encodeURIComponent(id)}`)).json();
+  const fields = state.editFields.fact.filter((f) =>
+    ['source', 'source_date', 'grade', 'subject'].includes(f.name),
+  );
+  const form = h(
+    'form',
+    { class: 'edit-form', novalidate: true },
+    h(
+      'div',
+      { class: 'fields' },
+      h('p', { class: 'small' }, 'The claim now: ', h('strong', {}, rec.data.title)),
+      h(
+        'label',
+        { for: 'e-title' },
+        'The new claim',
+        h('input', {
+          id: 'e-title',
+          name: 'title',
+          type: 'text',
+          required: true,
+          value: rec.data.title,
+          'aria-describedby': 'e-title-err',
+        }),
+        h('span', { class: 'error', id: 'e-title-err', 'data-field': 'title' }),
+      ),
+      h(
+        'label',
+        { for: 'e-reason' },
+        'Why it changed (required)',
+        h('textarea', { id: 'e-reason', name: 'reason', rows: 2, required: true }),
+      ),
+      fields.map((f) => fieldControl(f, rec.data[f.name])),
+    ),
+    impactList(impact, 'These pages repeat the fact and will need a check after the change:'),
+    h('div', { class: 'form-error error', role: 'alert' }),
+    h(
+      'div',
+      { class: 'row end' },
+      h('a', { class: 'btn', href: `#r/${id}` }, 'Cancel'),
+      h('button', { type: 'submit', class: 'btn primary' }, 'Change the claim'),
+    ),
+  );
+  form.addEventListener('input', () => {
+    unsaved = true;
+  });
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    let extra = readFields(form, fields);
+    extra = withoutEmpty(extra);
+    const data = await sendForm(form, `/api/change/${id}`, {
+      title: form.elements.namedItem('title').value,
+      reason: form.elements.namedItem('reason').value,
+      fields: extra,
+      base: rec.digest,
+    });
+    if (!data) return;
+    unsaved = false;
+    noteSaved(id, data, `Changed the claim of ${id}`);
+    await load();
+    location.hash = `#r/${id}`;
+  });
+  return [h('h1', {}, `Change the claim: ${id}`), form];
+}
+
+/** Mark verified, with an optional note; a surface shows the claims it repeats (REQ-323). */
+function verifyButton(rec) {
+  return h(
+    'button',
+    {
+      type: 'button',
+      class: 'btn',
+      onclick: () =>
+        openForm(
+          `Mark verified: ${rec.data.title}`,
+          [{ name: 'note', label: 'Note (optional)', type: 'textarea' }],
+          'Mark verified',
+          async (v) => {
+            try {
+              const data = await post(`/api/verify/${rec.id}`, { note: v.note || '' });
+              noteSaved(rec.id, data, `Marked ${rec.id} verified today`);
+              await load();
+              render();
+              return true;
+            } catch (error) {
+              say(`Not saved. ${error.message}`);
+              return false;
+            }
+          },
+        ),
+    },
+    'Mark verified',
+  );
+}
+
+function editTools(rec) {
+  const tools = [];
+  if (!state.editTypes.includes(rec.type)) return null;
+  if (rec.editable) {
+    tools.push(h('a', { class: 'btn', href: `#edit/${rec.id}` }, 'Edit'));
+    if (rec.type === 'fact')
+      tools.push(h('a', { class: 'btn', href: `#change/${rec.id}` }, 'Change the claim'));
+    if (rec.type === 'fact' || rec.type === 'surface') tools.push(verifyButton(rec));
+  } else {
+    tools.push(h('span', { class: 'small muted' }, `Read only here: ${rec.editableReason}`));
+  }
+  const cited =
+    rec.type === 'surface' && rec.editable
+      ? h(
+          'ul',
+          { class: 'small' },
+          rec.data.cites.map((c) =>
+            h('li', {}, link(c, c), `: ${byId(c) ? byId(c).title : 'not found'}`),
+          ),
+        )
+      : null;
+  return h(
+    'div',
+    {},
+    h('div', { class: 'actions' }, tools),
+    cited
+      ? h('div', {}, h('p', { class: 'small muted' }, 'The claims this page repeats:'), cited)
+      : null,
+  );
+}
+
+window.addEventListener('beforeunload', (e) => {
+  if (unsaved) e.preventDefault();
+});
+
 // ---------- routing and chrome ----------
 
 const VIEWS = {
@@ -1929,8 +2475,41 @@ const VIEW_BY_NAME = new Map(Object.entries(VIEWS));
 let lastRoute = null;
 async function render() {
   const hash = location.hash.slice(1) || 'today';
+  // Leaving a form with unsaved text asks first (SPEC-0019, REQ-322).
+  if (unsaved && lastRoute !== null && hash !== lastRoute) {
+    if (!window.confirm('Leave this form? Your unsaved text will be lost.')) {
+      window.history.replaceState(null, '', `#${lastRoute}`);
+      return;
+    }
+    unsaved = false;
+  }
+  // A redraw of the same form would rebuild it from the server and drop what was typed, so a
+  // form with unsaved text is left as it is (REQ-322).
+  if (unsaved && hash === lastRoute) return;
   const recordMatch = /^r\/([A-Z]+-\d{4,})$/.exec(hash);
   const proposalMatch = /^p\/([A-Z]+-\d{4,}-\d+)$/.exec(hash);
+  const newMatch = /^new(?:\/([a-z_]+))?$/.exec(hash);
+  const editMatch = /^edit\/([A-Z]+-\d{4,})$/.exec(hash);
+  const changeMatch = /^change\/(FACT-\d{4,})$/.exec(hash);
+  const formRoute = newMatch || editMatch || changeMatch;
+  if (formRoute) {
+    for (const a of document.querySelectorAll('#nav a')) a.removeAttribute('aria-current');
+    const content = newMatch
+      ? newMatch[1]
+        ? await viewNew(newMatch[1])
+        : viewNewPicker()
+      : editMatch
+        ? await viewEdit(editMatch[1])
+        : await viewChange(changeMatch[1]);
+    view.replaceChildren(...content.flat().filter(Boolean));
+    document.title = `${newMatch ? 'New' : editMatch ? `Edit ${editMatch[1]}` : `Change ${changeMatch[1]}`} · company-brain`;
+    if (lastRoute !== hash) {
+      lastRoute = hash;
+      document.getElementById('main').focus({ preventScroll: true });
+      window.scrollTo(0, 0);
+    }
+    return;
+  }
   const name = recordMatch
     ? null
     : proposalMatch
@@ -1974,7 +2553,24 @@ function drawSearch() {
           (a.title.toLowerCase().startsWith(q) ? 1 : 0),
     )
     .slice(0, 12);
+  // The palette also offers New for the five types (REQ-320).
+  const news = (state.editTypes || [])
+    .map((t) => ({ t, label: `New ${EDIT_TYPE_LABEL[t].toLowerCase()}` }))
+    .filter((n) => q.length > 0 && n.label.toLowerCase().includes(q))
+    .map((n) =>
+      h(
+        'li',
+        {},
+        h(
+          'a',
+          { href: `#new/${n.t}`, onclick: () => search.close() },
+          h('span', { class: 'id' }, 'New'),
+          h('span', {}, n.label),
+        ),
+      ),
+    );
   searchResults.replaceChildren(
+    ...news,
     ...(hits.length
       ? hits.map((r) =>
           h(
@@ -2010,6 +2606,9 @@ search.querySelector('form').addEventListener('submit', (e) => {
   }
 });
 document.getElementById('open-search').addEventListener('click', openSearch);
+document.getElementById('open-new').addEventListener('click', () => {
+  location.hash = '#new';
+});
 
 document.addEventListener('keydown', (e) => {
   const typing =
@@ -2026,6 +2625,9 @@ document.addEventListener('keydown', (e) => {
   if (e.key === '/') {
     e.preventDefault();
     openSearch();
+  } else if (e.key === 'n') {
+    e.preventDefault();
+    location.hash = '#new';
   } else if (e.key === 'c') {
     e.preventDefault();
     if (!document.getElementById('capture')) location.hash = '#triage';
@@ -2034,6 +2636,14 @@ document.addEventListener('keydown', (e) => {
 });
 
 document.getElementById('person').addEventListener('change', async (e) => {
+  // Switching person redraws the page, so a form with unsaved text asks first (REQ-322).
+  if (unsaved) {
+    if (!window.confirm('Switch person? Your unsaved text on this form will be lost.')) {
+      e.target.value = person;
+      return;
+    }
+    unsaved = false;
+  }
   person = e.target.value;
   try {
     localStorage.setItem('brain-person', person);

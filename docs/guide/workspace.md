@@ -80,3 +80,5 @@ Work planned for yesterday and not done shows up under **Carried over from earli
 | Board | Open work by state, every card with its owner |
 | Routines | Recurring work, late or on track |
 | Ask an AI | The context brief, ready to hand to any model |
+
+To write or correct a plan, fact, tracked page, decision or work item in the browser, see [Write and edit in the workspace](write-and-edit.md).
