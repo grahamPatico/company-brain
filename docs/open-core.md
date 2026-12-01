@@ -52,7 +52,7 @@ Rules 4 and 6 are promises about a hosted plan and a paid sync that do not exist
 
 The core does not call home. No code under `packages/` or `plugins/` sends a request on its own, reports to a server, or collects usage data. The local workspace (`brain app`) listens on 127.0.0.1 only (REQ-150), so it is reachable from your own machine and nowhere else. The only network traffic is what you start yourself, such as `git push` to a remote you chose, your own agent tool talking to its own model, or `brain import` (SPEC-0023, draft), which reads from the code host or project tool you configured, only when you run it with a read-only token you exported, and sends nothing about you or your ledger.
 
-A test keeps this true. It holds an allow list of remote hosts the core may name, with a reason for each entry. Today it holds four: `api.github.com` and `api.notion.com`, the two hosts `brain import` reads from when a person runs it, and `github.com` and `www.notion.so`, whose page links it writes into a record and never requests. Adding to it is a visible change in a pull request.
+A test keeps this true. It holds an allow list of remote hosts the core may name, with a reason for each entry. Today it holds five: `api.github.com` and `api.notion.com`, the two hosts `brain import` reads from when a person runs it, and `github.com` and `www.notion.so`, whose page links it writes into a record and never requests, and `www.w3.org`, the SVG namespace name the workspace charts pass to the browser (SPEC-0026), which is an identifier and is never requested. Adding to it is a visible change in a pull request.
 
 ## How the interest list works
 

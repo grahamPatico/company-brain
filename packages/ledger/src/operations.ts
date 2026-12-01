@@ -751,7 +751,13 @@ export const EDIT_FIELDS: Readonly<Record<EditType, readonly EditField[]>> = {
     { name: 'exit', label: 'Exit (projects)', kind: 'line', long: true, ...both },
     { name: 'review_date', label: 'Review date (projects)', kind: 'date', ...both },
     { name: 'every', label: 'Repeats (routines)', kind: 'select', options: ROUTINE_EVERY, ...both },
-    { name: 'done_test', label: 'Done when (steps)', kind: 'line', long: true, ...both },
+    {
+      name: 'done_test',
+      label: 'Done when (steps, milestones)',
+      kind: 'line',
+      long: true,
+      ...both,
+    },
     { name: 'step', label: 'Step number (steps)', kind: 'number', ...both },
   ],
 };

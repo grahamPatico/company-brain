@@ -26,3 +26,6 @@ export * from './import-run.js';
 export * from './lineage.js';
 export * from './search.js';
 export * from './todo.js';
+export * from './visuals.js';
+export * from './goal-plan.js';
+export * from './status-page.js';

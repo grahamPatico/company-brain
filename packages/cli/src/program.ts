@@ -104,6 +104,7 @@ import {
 import { formatGuard, GuardUsageError, runGuard } from './guard.js';
 import { brainRun, brainRuns, type SignalSource } from './runner.js';
 import { brainImport, defaultImportDeps, type ImportDeps } from './connectors.js';
+import { registerVisualCommands } from './visuals.js';
 import { Command, CommanderError, Option } from 'commander';
 import { parse as parseYaml } from 'yaml';
 
@@ -2011,6 +2012,18 @@ export function createProgram(context: RunContext = {}): Command {
     .option('--json', 'print JSON after the first line')
     .option('--database', 'the id is a database: import its pages')
     .action(importAction('notion'));
+
+  // SPEC-0026 (draft): brain goal-plan and brain status-page.
+  registerVisualCommands(program, {
+    globals,
+    label,
+    cwd,
+    env,
+    println,
+    usage: (message) => new UsageError(message),
+    dateArg,
+    commit: currentCommit,
+  });
 
   program
     .command('app')

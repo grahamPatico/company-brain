@@ -3,6 +3,10 @@ import { readFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import {
+  factGraph,
+  freshnessMap,
+  goalTimeline,
+  projectSummaries,
   acceptProposed,
   approveProposal,
   diffProposal,
@@ -88,6 +92,7 @@ const PUBLIC = new URL('../public/', import.meta.url);
 const STATIC: Record<string, { file: string; type: string }> = {
   '/app.css': { file: 'app.css', type: 'text/css; charset=utf-8' },
   '/app.js': { file: 'app.js', type: 'text/javascript; charset=utf-8' },
+  '/charts.js': { file: 'charts.js', type: 'text/javascript; charset=utf-8' },
 };
 const MAX_BODY = 64 * 1024;
 /** Create and save carry a whole record body, so they get a larger cap (REQ-318). */
@@ -568,6 +573,23 @@ export async function startWorkspace(options: WorkspaceOptions): Promise<Workspa
           editable: blocker === undefined,
           ...(blocker !== undefined ? { editableReason: blocker } : {}),
         });
+        return;
+      }
+      // The numbers behind the charts (SPEC-0026, REQ-483 to REQ-486). Read only.
+      if (path === '/api/visuals') {
+        const ledger = await loadLedger(options.root);
+        json(res, 200, {
+          timeline: goalTimeline(ledger, todayFor()),
+          projects: projectSummaries(ledger, todayFor()),
+          freshness: freshnessMap(ledger, todayFor()),
+        });
+        return;
+      }
+      const graph = /^\/api\/graph\/([A-Z]+-\d{4,})$/.exec(path);
+      if (graph?.[1]) {
+        const result = factGraph(await loadLedger(options.root), graph[1], todayFor());
+        if (result === undefined) throw new HttpError(404, `${graph[1]} is not a fact here`);
+        json(res, 200, result);
         return;
       }
       // The surfaces that repeat a fact (REQ-311). Read only.

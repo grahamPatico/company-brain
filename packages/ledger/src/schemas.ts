@@ -51,7 +51,15 @@ export const TERMINAL_STATUSES: ReadonlySet<string> = new Set([
   'closed',
 ]);
 
-export const WORK_ITEM_KINDS = ['project', 'task', 'ticket', 'inquiry', 'routine'] as const;
+/** `milestone` is a dated checkpoint on a goal (SPEC-0026, REQ-480). */
+export const WORK_ITEM_KINDS = [
+  'project',
+  'task',
+  'ticket',
+  'inquiry',
+  'routine',
+  'milestone',
+] as const;
 /** How often a routine repeats (SPEC-0010). */
 export const ROUTINE_EVERY = ['day', 'week', 'month'] as const;
 export const RISK_CLASSES = ['low', 'standard', 'outward'] as const;
@@ -185,6 +193,18 @@ export const workItemSchema = z
     }
     if (item.every !== undefined && item.kind !== 'routine') {
       ctx.addIssue({ code: 'custom', path: ['every'], message: 'is only for kind routine' });
+    }
+    if (item.kind === 'milestone') {
+      // A milestone checks a goal (SPEC-0026, REQ-480); G2 does not apply to it.
+      for (const field of ['goal', 'done_test'] as const) {
+        if (item[field] === undefined) {
+          ctx.addIssue({
+            code: 'custom',
+            path: [field],
+            message: 'is required when kind is milestone',
+          });
+        }
+      }
     }
     if (item.kind === 'project') {
       if (item.exit === undefined) {

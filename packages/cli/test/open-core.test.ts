@@ -48,7 +48,7 @@ const rel = (file: string): string => relative(root, file);
 
 /**
  * Remote hosts the core may name, each with a reason (REQ-194). The workspace binds to 127.0.0.1
- * only (REQ-150). The four entries are the hosts of `brain import` (SPEC-0023, draft), which runs
+ * only (REQ-150). Four entries are the hosts of `brain import` (SPEC-0023, draft), which runs
  * only when a person runs it. Adding an entry is a visible change to the open core promise, needs
  * a reason here, and the pledge must name the host (checked below).
  */
@@ -60,6 +60,8 @@ const ALLOWED_REMOTE_HOSTS: Readonly<Record<string, string>> = {
   'github.com': 'SPEC-0023 (draft): the issue URL written into an Import section; never requested',
   'www.notion.so':
     'SPEC-0023 (draft): the page URL written into an Import section; never requested',
+  'www.w3.org':
+    'SPEC-0026 (draft): the SVG namespace name charts.js passes to createElementNS; an identifier, never requested',
 };
 
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '0.0.0.0']);
@@ -206,14 +208,18 @@ describe('the repository is all Apache-2.0', () => {
 
 describe('no phone-home', () => {
   it('REQ-194 the allow list of remote hosts is explicit, with a reason for each entry', () => {
-    // Only the read-in connectors of SPEC-0023, which run only when a person asks (REQ-417).
+    // The read-in connectors of SPEC-0023, which run only when a person asks (REQ-417), and the
+    // SVG namespace name of SPEC-0026, which is an identifier and never requested.
     expect(Object.keys(ALLOWED_REMOTE_HOSTS).sort()).toEqual([
       'api.github.com',
       'api.notion.com',
       'github.com',
       'www.notion.so',
+      'www.w3.org',
     ]);
-    for (const reason of Object.values(ALLOWED_REMOTE_HOSTS)) expect(reason).toMatch(/SPEC-0023/);
+    for (const reason of Object.values(ALLOWED_REMOTE_HOSTS)) {
+      expect(reason).toMatch(/SPEC-0023|SPEC-0026/);
+    }
   });
 
   it('REQ-194 no core source imports an outbound network client', () => {
@@ -284,7 +290,7 @@ describe('no phone-home', () => {
     expect(text).toContain('## No phone-home, in plain words');
     expect(text).toContain('The core does not call home.');
     expect(text).toContain('127.0.0.1');
-    expect(text).toMatch(/allow list[^.]*\. Today it holds four:/);
+    expect(text).toMatch(/allow list[^.]*\. Today it holds five:/);
     // Every allowed host is named in the pledge, so the list and the words cannot drift apart.
     const allowed = Object.keys(ALLOWED_REMOTE_HOSTS);
     expect(text).toContain(
