@@ -2,7 +2,7 @@
 title: The workspace and the daily loop
 summary: Capture everything, sort it once a day, plan a day that fits, keep recurring work on routines, and carry the rest over honestly. In the browser or the terminal.
 order: 3
-last_reviewed: 2026-11-30
+last_reviewed: 2026-12-01
 status: built
 tooling: false
 cites: []
@@ -16,6 +16,9 @@ sources:
   - title: "Workspace spec (SPEC-0010)"
     url: https://github.com/grahamPatico/company-brain/blob/main/docs/specs/workspace.md
     checked: 2026-11-30
+  - title: "Fast find and to-do spec (SPEC-0025)"
+    url: https://github.com/grahamPatico/company-brain/blob/main/docs/specs/find-and-todo.md
+    checked: 2026-12-01
 ---
 
 The workspace is built around one loop: **capture, triage, plan, do, carry over.** Recurring work (the weekly blog post, the monthly newsletter, the support inbox sweep) rides on routines so it never depends on someone remembering.
@@ -70,11 +73,31 @@ Marking it done appends a dated note to the record and moves it to its next date
 
 Work planned for yesterday and not done shows up under **Carried over from earlier days** on Today. Nothing silently disappears, and nothing is silently marked done. Stopping a work item on purpose (`brain stop`) counts as progress: it frees capacity and says why.
 
+## 6. Find anything, and see the week or month ahead
+
+Press `/` or Ctrl+K anywhere in the workspace and type. The palette ranks every record by where the words appear: an id first, then titles, then fields such as the next action, a value or a source, then the body. Each result says where it matched and shows a short snippet. Small typos are forgiven (`suplier` finds Supplier, `leadtime` finds lead time), and a forgiven match is marked Fuzzy. Ids are never guessed: `WI-0012` never finds WI-0013. Retired and done records still show, below the live ones.
+
+```
+brain find suplier price
+brain find lead time --type fact --limit 5
+brain find mounts --owner sam --json
+```
+
+Today has a **Day / Week / Month** switch. Day is the plan for today. Week and Month add what is due in that window, work that has not moved in a week, goal and project reviews coming up, and facts that will run out or that changed upstream. **Copy Markdown** copies the list as checkboxes, ready to paste into a note or a chat. The same list is on the command line:
+
+```
+brain todo --week --as maya
+brain todo --month --as maya --format md
+brain todo --day --all --format json
+```
+
+Both commands only read. They change no record, so anyone, and any agent, can run them at any time.
+
 ## The pages
 
 | Page | What it is for |
 |---|---|
-| Today | Planned, carried over, due or late, routines due this week, capacity |
+| Today | Planned, carried over, due or late, routines due this week, capacity; a Day / Week / Month switch and Copy Markdown |
 | Triage | Everything new, sorted once a day |
 | My work | Everything you own that is still open |
 | Board | Open work by state, every card with its owner |

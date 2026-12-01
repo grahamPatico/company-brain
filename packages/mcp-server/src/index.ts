@@ -9,6 +9,7 @@ export {
   ledgerGet,
   ledgerPropose,
   ledgerQuery,
+  SEARCH_QUERY_MAX_LIMIT,
   SERVER_VERSION,
   TOOL_NAMES,
   UNTRUSTED_NOTE,

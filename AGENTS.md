@@ -85,6 +85,10 @@ If a gate refuses something, that is the system working. Do not edit files by ha
 
 `brain digest` (SPEC-0017, draft) prints what needs a look today: proposals waiting, check problems, late and stalled work, surfaces out of sync, date warnings, WIP against caps, what closed and whether a review was held. It only reads and always exits 0; agents may run it or read `ledger://digest`. `brain review` prepares the weekly review page: one review record with status `prepared` and at most one `metrics.jsonl` line a week. A person holds the review, sets the record to `held` and records decisions as DEC records. An agent never sets a review to `held`, and leaves `brain review` to a person unless that person asks for it (who may run it is still an open question in the spec).
 
+## Find and to-do
+
+`brain find <words>` (SPEC-0025, draft) is a ranked search of every record, with where each matched, a snippet and small typos forgiven; `--json` for scripts, or pass `query` to the MCP tool `ledger_query`. `brain todo --day|--week|--month --as <handle>` prints a person's to-do list from the ledger's own checks (`--all` for every owner, `--format md` or `json`). Both only read and write nothing; agents may run them at any time. Use `brain find` before proposing a new record, so you do not duplicate one.
+
 ## The workspace forms
 
 `brain app` has New, Edit, Change the claim and Mark verified forms for people (SPEC-0019, draft). An agent never uses the workspace's New, Edit, Change the claim or Mark verified forms, even when it can drive a browser; it keeps proposing through `ledger_propose`. The forms never set a status and refuse every change `brain guard` lists.
