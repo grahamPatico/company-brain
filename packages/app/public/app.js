@@ -452,7 +452,165 @@ function needsALook() {
   );
 }
 
+// The Day / Week / Month switch on Today (SPEC-0025, REQ-478). Week and month come from
+// /api/todo; every record text goes in through h() as text, and nothing here writes.
+let todoHorizon = 'day';
+const HORIZON_LABEL = { day: 'Day', week: 'Week', month: 'Month' };
+
+function horizonBar() {
+  return h(
+    'div',
+    { class: 'horizon' },
+    h(
+      'div',
+      { class: 'filters', role: 'group', 'aria-label': 'Show the list for' },
+      Object.entries(HORIZON_LABEL).map(([key, label]) =>
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'btn',
+            'data-horizon': key,
+            'aria-pressed': String(todoHorizon === key),
+            onclick: async () => {
+              todoHorizon = key;
+              await render();
+              document.querySelector(`[data-horizon="${key}"]`)?.focus();
+            },
+          },
+          label,
+        ),
+      ),
+    ),
+    h('button', { type: 'button', class: 'btn', onclick: copyTodo }, 'Copy Markdown'),
+    h('div', { id: 'todo-copy' }),
+  );
+}
+
+async function fetchTodo(horizon) {
+  const res = await fetch(`/api/todo?horizon=${horizon}&as=${encodeURIComponent(person)}`);
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'could not build the list');
+  return data;
+}
+
+// Copy the list as Markdown; with no clipboard, show it in a read-only box to copy by hand.
+async function copyTodo() {
+  let text;
+  try {
+    text = (await fetchTodo(todoHorizon)).markdown;
+  } catch (error) {
+    say(`Not copied. ${error.message}`);
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(text);
+    say('Copied the list as Markdown');
+  } catch {
+    const box = h('textarea', {
+      class: 'todo-markdown',
+      readonly: true,
+      rows: 12,
+      'aria-label': 'The list as Markdown',
+    });
+    box.value = text;
+    document.getElementById('todo-copy')?.replaceChildren(box);
+    box.focus();
+    box.select();
+    say('The clipboard is not available here: copy the list from the box.');
+  }
+}
+
+function todoTone(text) {
+  if (/^(OVERDUE|G6|G7|STALE|REVIEW OVERDUE)/.test(text)) return 'bad';
+  if (/^(STALLED|CARRIED|EXPIRES)/.test(text)) return 'warn';
+  return 'info';
+}
+
+function todoRow(item) {
+  const detail = [item.week ? `week ${item.week}` : null, item.detail, item.action]
+    .filter(Boolean)
+    .join('; ');
+  return h(
+    'li',
+    { class: 'row-item' },
+    h(
+      'div',
+      { class: 'row-main' },
+      h(
+        'div',
+        {},
+        tag(item.tag, todoTone(item.tag)),
+        ' ',
+        link(item.id, `${item.id} ${item.title}`),
+      ),
+      detail ? h('div', { class: 'small' }, detail) : null,
+    ),
+  );
+}
+
+async function viewHorizon(horizon) {
+  let t;
+  try {
+    t = await fetchTodo(horizon);
+  } catch (error) {
+    return [h('h1', {}, 'The list could not load'), h('p', {}, error.message), horizonBar()];
+  }
+  const blocks = [
+    h(
+      'header',
+      { class: 'section' },
+      h('p', { class: 'muted' }, `${niceDate(t.from)} to ${niceDate(t.to)}`),
+      h('h1', {}, `${HORIZON_LABEL[horizon]} for ${person}`),
+    ),
+    horizonBar(),
+  ];
+  for (const s of t.sections) {
+    blocks.push(
+      section(
+        s.heading,
+        s.items.length,
+        s.items.length
+          ? h('ul', { class: 'rows' }, s.items.map(todoRow))
+          : h('p', { class: 'empty' }, 'Nothing here.'),
+      ),
+    );
+  }
+  const i = t.inbox;
+  blocks.push(
+    section(
+      'Inbox',
+      undefined,
+      h(
+        'ul',
+        {},
+        h(
+          'li',
+          {},
+          `Triage: ${i.triage.length} to sort. `,
+          h('a', { href: '#triage' }, 'Open triage'),
+        ),
+        h(
+          'li',
+          {},
+          `Proposals waiting: ${i.proposals} (all owners). `,
+          h('a', { href: '#proposals' }, 'Open proposals'),
+        ),
+        h(
+          'li',
+          {},
+          i.reviewOverdue
+            ? 'Weekly review: none held in the last 7 days.'
+            : `Weekly review: last held ${i.lastReview ? i.lastReview.date : ''}.`,
+        ),
+      ),
+    ),
+  );
+  return blocks;
+}
+
 function viewToday() {
+  if (todoHorizon !== 'day') return viewHorizon(todoHorizon);
   const a = state.agenda;
   const pct = Math.min(100, Math.round((a.plannedMinutes / a.dayMinutes) * 100));
   const fill = h('span', {});
@@ -465,6 +623,7 @@ function viewToday() {
       h('p', { class: 'muted' }, niceDate(state.today)),
       h('h1', {}, `${greeting()}, ${person}`),
     ),
+    horizonBar(),
     captureBox('Capture anything: a task, an idea, a request. It goes to triage.'),
     h(
       'div',
@@ -2542,8 +2701,48 @@ const search = document.getElementById('search');
 const searchInput = document.getElementById('search-input');
 const searchResults = document.getElementById('search-results');
 
+// Where a ranked hit matched, as a word on a badge (SPEC-0025, REQ-475).
+const MATCH_LABEL = { id: 'Id', title: 'Title', heading: 'Heading', body: 'Body' };
+let searchSeq = 0;
+let searchTimer = null;
+
+function searchRow(r) {
+  return h(
+    'li',
+    {},
+    h(
+      'a',
+      { href: `#r/${r.id}`, onclick: () => search.close() },
+      h('span', { class: 'id' }, r.id),
+      h('span', {}, r.title),
+      h('span', { class: 'muted small' }, TYPE_LABEL[r.type]),
+    ),
+  );
+}
+
+function rankedRow(hit) {
+  const where = hit.match === 'field' ? hit.field || 'Field' : MATCH_LABEL[hit.match] || hit.match;
+  return h(
+    'li',
+    {},
+    h(
+      'a',
+      { href: `#r/${hit.id}`, onclick: () => search.close() },
+      h('span', { class: 'id' }, hit.id),
+      h('span', {}, hit.title),
+      h('span', { class: 'muted small' }, TYPE_LABEL[hit.type] || hit.type),
+      tag(where, 'info'),
+      hit.fuzzy ? tag('Fuzzy', 'warn') : null,
+      hit.snippet ? h('span', { class: 'snippet small muted' }, hit.snippet) : null,
+    ),
+  );
+}
+
+// Local id and title matches at once; ranked full-text results from /api/search 80 ms after the
+// last key. A late answer for an older query is dropped. Text goes in as text, never as HTML.
 function drawSearch() {
-  const q = searchInput.value.trim().toLowerCase();
+  const raw = searchInput.value.trim();
+  const q = raw.toLowerCase();
   const hits = state.records
     .filter((r) => !q || r.id.toLowerCase().includes(q) || r.title.toLowerCase().includes(q))
     .sort(
@@ -2554,39 +2753,41 @@ function drawSearch() {
     )
     .slice(0, 12);
   // The palette also offers New for the five types (REQ-320).
-  const news = (state.editTypes || [])
-    .map((t) => ({ t, label: `New ${EDIT_TYPE_LABEL[t].toLowerCase()}` }))
-    .filter((n) => q.length > 0 && n.label.toLowerCase().includes(q))
-    .map((n) =>
-      h(
-        'li',
-        {},
+  const news = () =>
+    (state.editTypes || [])
+      .map((t) => ({ t, label: `New ${EDIT_TYPE_LABEL[t].toLowerCase()}` }))
+      .filter((n) => q.length > 0 && n.label.toLowerCase().includes(q))
+      .map((n) =>
         h(
-          'a',
-          { href: `#new/${n.t}`, onclick: () => search.close() },
-          h('span', { class: 'id' }, 'New'),
-          h('span', {}, n.label),
-        ),
-      ),
-    );
-  searchResults.replaceChildren(
-    ...news,
-    ...(hits.length
-      ? hits.map((r) =>
+          'li',
+          {},
           h(
-            'li',
-            {},
-            h(
-              'a',
-              { href: `#r/${r.id}`, onclick: () => search.close() },
-              h('span', { class: 'id' }, r.id),
-              h('span', {}, r.title),
-              h('span', { class: 'muted small' }, TYPE_LABEL[r.type]),
-            ),
+            'a',
+            { href: `#new/${n.t}`, onclick: () => search.close() },
+            h('span', { class: 'id' }, 'New'),
+            h('span', {}, n.label),
           ),
-        )
-      : [h('li', { class: 'muted small' }, 'No matches.')]),
-  );
+        ),
+      );
+  const none = () => [h('li', { class: 'muted small' }, 'No matches.')];
+  searchResults.replaceChildren(...news(), ...(hits.length ? hits.map(searchRow) : none()));
+  clearTimeout(searchTimer);
+  const seq = ++searchSeq;
+  if (!q) return;
+  searchTimer = setTimeout(async () => {
+    try {
+      const res = await fetch(`/api/search?q=${encodeURIComponent(raw)}&limit=12`);
+      if (!res.ok) return;
+      const data = await res.json();
+      if (seq !== searchSeq || !search.open) return;
+      searchResults.replaceChildren(
+        ...news(),
+        ...(data.hits.length ? data.hits.map(rankedRow) : none()),
+      );
+    } catch {
+      // The local matches stay on screen.
+    }
+  }, 80);
 }
 
 function openSearch() {

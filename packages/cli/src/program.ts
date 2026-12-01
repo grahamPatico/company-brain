@@ -93,6 +93,13 @@ import {
   type TraceDownNode,
   type TraceSurface,
   type TraceUpNode,
+  buildTodo,
+  buildTodoAll,
+  formatTodo,
+  formatTodoMarkdown,
+  searchLedger,
+  SEARCH_MAX_LIMIT,
+  type TodoHorizon,
 } from '@company-brain/ledger';
 import { formatGuard, GuardUsageError, runGuard } from './guard.js';
 import { brainRun, brainRuns, type SignalSource } from './runner.js';
@@ -1217,6 +1224,102 @@ export function createProgram(context: RunContext = {}): Command {
       block('Routines this week', agenda.routines, 'None due.');
       block('Triage', agenda.triage, 'Empty.');
     });
+
+  // SPEC-0025 (draft): ranked search and the day, week and month list. Both only read.
+  program
+    .command('find')
+    .description('search every record, ranked, with a snippet; forgives a typo; writes nothing')
+    .argument('<query...>', 'words to find')
+    .option('--type <type>', 'only this record type')
+    .option('--status <status>', 'only this status')
+    .option('--owner <handle>', 'only this owner (or the holder of a role)')
+    .option('--limit <n>', `hits to show, 1 to ${String(SEARCH_MAX_LIMIT)}`, '20')
+    .option('--json', 'print JSON')
+    .action(
+      async (
+        words: string[],
+        opts: { type?: string; status?: string; owner?: string; limit: string; json?: boolean },
+      ) => {
+        const query = words.join(' ').trim();
+        if (query.length === 0) throw new UsageError('give some words to find');
+        if (opts.type !== undefined && !isRecordType(opts.type)) {
+          throw new UsageError(`unknown type "${opts.type}"`);
+        }
+        const limit = Number(opts.limit);
+        if (!Number.isInteger(limit) || limit < 1 || limit > SEARCH_MAX_LIMIT) {
+          throw new UsageError(`--limit must be 1 to ${String(SEARCH_MAX_LIMIT)}`);
+        }
+        const { root } = globals();
+        const result = searchLedger(await loadLedger(root), query, {
+          ...(opts.type !== undefined && isRecordType(opts.type) ? { type: opts.type } : {}),
+          ...(opts.status !== undefined ? { status: opts.status } : {}),
+          ...(opts.owner !== undefined ? { owner: opts.owner } : {}),
+          limit,
+        });
+        if (opts.json) {
+          println(JSON.stringify(result, null, 2));
+          return;
+        }
+        if (result.hits.length === 0) {
+          println('No records match.');
+          return;
+        }
+        for (const hit of result.hits) {
+          const where = hit.match === 'field' ? `field ${hit.field ?? ''}` : hit.match;
+          println(
+            `${hit.id}  ${hit.type} ${hit.status} ${oneLine(hit.owner)}  [${where}${hit.fuzzy ? ', fuzzy' : ''}] ${oneLine(hit.title)}`,
+          );
+          if (hit.snippet) println(`    ${oneLine(hit.snippet)}`);
+        }
+        if (result.total > result.hits.length) {
+          println(`${String(result.hits.length)} of ${String(result.total)} shown; use --limit.`);
+        }
+      },
+    );
+
+  program
+    .command('todo')
+    .description(
+      "print a person's to-do list for a day, a week or a month, from the ledger's own checks; writes nothing",
+    )
+    .option('--day', 'today (the default)')
+    .option('--week', 'today and the next 6 days')
+    .option('--month', 'today and the next 29 days')
+    .option('--as <handle>', 'whose list (default: BRAIN_AS or the first owner)')
+    .option('--all', 'one list per current owner')
+    .option('--format <format>', 'text, md or json', 'text')
+    .action(
+      async (opts: {
+        day?: boolean;
+        week?: boolean;
+        month?: boolean;
+        as?: string;
+        all?: boolean;
+        format: string;
+      }) => {
+        const chosen = (['day', 'week', 'month'] as const).filter((h) => opts[h] === true);
+        if (chosen.length > 1) throw new UsageError('give one of --day, --week or --month');
+        const horizon: TodoHorizon = chosen[0] ?? 'day';
+        if (opts.all && opts.as !== undefined) throw new UsageError('give --as or --all, not both');
+        if (!['text', 'md', 'json'].includes(opts.format)) {
+          throw new UsageError(`--format must be text, md or json, got "${opts.format}"`);
+        }
+        const { root, options } = globals();
+        const ledger = await loadLedger(root);
+        const today = options.today ?? todayIso();
+        const proposals = await listProposals(ledger, today);
+        const lists = opts.all ? buildTodoAll(ledger, proposals, today, horizon) : undefined;
+        const todos = lists
+          ? lists.people
+          : [buildTodo(ledger, proposals, today, { horizon, person: person(ledger, opts.as) })];
+        if (opts.format === 'json') {
+          println(JSON.stringify(lists ?? todos[0], null, 2));
+          return;
+        }
+        const format = opts.format === 'md' ? formatTodoMarkdown : formatTodo;
+        out(todos.map(format).join('\n'));
+      },
+    );
 
   program
     .command('context')

@@ -655,3 +655,25 @@ a.btn {
   display: inline-block;
   text-decoration: none;
 }
+/* Ranked search results and the Today horizon switch (SPEC-0025). */
+#search-results a {
+  flex-wrap: wrap;
+}
+#search-results .snippet {
+  flex-basis: 100%;
+  overflow-wrap: anywhere;
+}
+.horizon {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-bottom: 16px;
+}
+.horizon #todo-copy {
+  flex-basis: 100%;
+}
+.todo-markdown {
+  width: 100%;
+  font: 12px var(--mono);
+}

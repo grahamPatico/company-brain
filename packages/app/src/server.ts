@@ -55,6 +55,12 @@ import {
   type Ledger,
   type OperationOptions,
   type TriageAction,
+  buildTodo,
+  formatTodoMarkdown,
+  isRecordType,
+  isTodoHorizon,
+  searchLedger,
+  searchLimit,
 } from '@company-brain/ledger';
 
 export interface WorkspaceOptions {
@@ -488,6 +494,38 @@ export async function startWorkspace(options: WorkspaceOptions): Promise<Workspa
             who !== undefined ? { person: who } : {},
           ),
         );
+        return;
+      }
+      // Ranked search and the to-do list (SPEC-0025, REQ-475, REQ-478). Both only read.
+      if (path === '/api/search') {
+        const ledger = await loadLedger(options.root);
+        const type = url.searchParams.get('type') ?? undefined;
+        if (type !== undefined && !isRecordType(type)) throw new HttpError(400, 'unknown type');
+        const status = url.searchParams.get('status') ?? undefined;
+        const owner = url.searchParams.get('owner') ?? undefined;
+        const limit = Number(url.searchParams.get('limit') ?? '20');
+        json(
+          res,
+          200,
+          searchLedger(ledger, url.searchParams.get('q') ?? '', {
+            ...(type !== undefined && isRecordType(type) ? { type } : {}),
+            ...(status !== undefined ? { status } : {}),
+            ...(owner !== undefined ? { owner } : {}),
+            limit: searchLimit(limit, 50),
+          }),
+        );
+        return;
+      }
+      if (path === '/api/todo') {
+        const horizon = url.searchParams.get('horizon') ?? 'day';
+        if (!isTodoHorizon(horizon)) throw new HttpError(400, 'horizon must be day, week or month');
+        const ledger = await loadLedger(options.root);
+        const who = await personFor(ledger, url.searchParams.get('as') ?? undefined);
+        const todo = buildTodo(ledger, await listProposals(ledger, todayFor()), todayFor(), {
+          horizon,
+          person: who,
+        });
+        json(res, 200, { ...todo, markdown: formatTodoMarkdown(todo) });
         return;
       }
       // The proposal inbox (SPEC-0015, REQ-243). Proposal text is data; the page escapes it.
