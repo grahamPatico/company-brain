@@ -191,7 +191,7 @@ export function checkSteps(ledger: Ledger): Issue[] {
 
 /** The `Verified by:` text of a Verification section, trimmed; empty when there is none. */
 export function verifiedByText(section: StepSection): string {
-  return /^Verified by:[ \t]*(.*)$/m.exec(section.text)?.[1]?.trim() ?? '';
+  return /^Verified by:(.*)$/m.exec(section.text)?.[1]?.trim() ?? '';
 }
 
 /**
