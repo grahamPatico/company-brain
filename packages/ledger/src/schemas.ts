@@ -236,6 +236,42 @@ const freshDays = z
   .min(1, { error: 'must be at least 1' })
   .max(365, { error: 'must be at most 365' });
 
+/** The longest fact `value` (SPEC-0020, REQ-329). */
+export const FACT_VALUE_MAX_CHARS = 200;
+
+/** True when text is already one line: no control or line-break characters, no outer spaces. */
+function isOneLine(text: string): boolean {
+  // eslint-disable-next-line no-control-regex
+  return !/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(text) && text.trim() === text;
+}
+
+const factValue = z
+  .string()
+  .refine(isOneLine, { error: 'must be one line with no control characters' })
+  .refine((v) => v.length >= 1 && v.length <= FACT_VALUE_MAX_CHARS, {
+    error: `must be 1 to ${String(FACT_VALUE_MAX_CHARS)} characters`,
+  });
+
+/**
+ * A path a rendered surface names for its template or output (SPEC-0020, REQ-330): letters,
+ * digits, `.`, `_`, `/` and `-`, ending in `.md`, with no `..` part and no leading `/` or `.`.
+ */
+export const RENDER_PATH_RE = /^[A-Za-z0-9._/-]+\.md$/;
+
+/** Why a template or output path is refused, or undefined when it is fine (REQ-330). */
+export function renderPathProblem(path: string, field: 'template' | 'output'): string | undefined {
+  if (!RENDER_PATH_RE.test(path)) {
+    return 'must be a relative path of letters, digits, ".", "_", "/" and "-" ending in .md';
+  }
+  if (path.startsWith('/') || path.startsWith('.')) return 'must not start with "/" or "."';
+  const parts = path.split('/');
+  if (parts.includes('..')) return 'must not have a ".." part';
+  if (field === 'output' && (parts[0] === '.git' || parts[0] === 'node_modules')) {
+    return 'must not start in .git or node_modules';
+  }
+  return undefined;
+}
+
 export const decisionSchema = z.strictObject({
   id: idOf('DEC'),
   type: z.literal('decision'),
@@ -263,6 +299,11 @@ export const factSchema = z.strictObject({
   /** The day a person last confirmed the fact still holds (`brain verify`); `updated` stays put. */
   verified: isoDate.optional(),
   fresh_days: freshDays.optional(),
+  /**
+   * The short form of the claim, such as `$1,200` or `8 weeks` (SPEC-0020, REQ-329). Templates
+   * place it with `{{FACT-0001.value}}`, and `brain scan` looks for its old values.
+   */
+  value: factValue.optional(),
 });
 
 const anyId = z
@@ -297,16 +338,46 @@ export const missSchema = z.strictObject({
     .optional(),
 });
 
-export const surfaceSchema = z.strictObject({
-  id: idOf('SURF'),
-  type: z.literal('surface'),
-  ...common,
-  status: z.enum(SURFACE_STATUSES),
-  location: nonEmpty,
-  cites: z.array(idOf('FACT')).min(1, { error: 'must cite at least one fact' }),
-  verified: isoDate,
-  fresh_days: freshDays.optional(),
-});
+export const surfaceSchema = z
+  .strictObject({
+    id: idOf('SURF'),
+    type: z.literal('surface'),
+    ...common,
+    status: z.enum(SURFACE_STATUSES),
+    location: nonEmpty,
+    cites: z.array(idOf('FACT')).min(1, { error: 'must cite at least one fact' }),
+    verified: isoDate,
+    fresh_days: freshDays.optional(),
+    /** The template in `<ledger>/templates/` this surface is rendered from (SPEC-0020, REQ-330). */
+    template: z.string().optional(),
+    /** Where `brain render` writes it, relative to the folder that holds the ledger folder. */
+    output: z.string().optional(),
+    /** The day `brain render` last wrote it. Never a person's check: that is `verified`. */
+    rendered: isoDate.optional(),
+  })
+  .superRefine((surface, ctx) => {
+    for (const field of ['template', 'output'] as const) {
+      const value = surface[field];
+      if (value === undefined) continue;
+      const problem = renderPathProblem(value, field);
+      if (problem !== undefined) ctx.addIssue({ code: 'custom', path: [field], message: problem });
+    }
+    if ((surface.template === undefined) !== (surface.output === undefined)) {
+      const missing = surface.template === undefined ? 'template' : 'output';
+      ctx.addIssue({
+        code: 'custom',
+        path: [missing],
+        message: 'is required when template or output is set; they come together',
+      });
+    }
+    if (surface.rendered !== undefined && surface.template === undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['rendered'],
+        message: 'is only for a surface with a template and an output',
+      });
+    }
+  });
 
 export type Goal = z.infer<typeof goalSchema>;
 export type WorkItem = z.infer<typeof workItemSchema>;
@@ -433,6 +504,7 @@ export const FIELD_ORDER: readonly string[] = [
   'source_date',
   'grade',
   'subject',
+  'value',
   'attendees',
   'successor',
   'closed',
@@ -442,7 +514,10 @@ export const FIELD_ORDER: readonly string[] = [
   'check',
   'location',
   'cites',
+  'template',
+  'output',
   'verified',
+  'rendered',
   'fresh_days',
 ];
 
