@@ -706,10 +706,12 @@ async function claim(top: string, step: string, name: { id: string; n: number; i
       `the handoff folder ${name.io} could not be made: ${oneLine(error instanceof Error ? error.message : String(error))}`,
     );
   }
-  const own = new RegExp(`^run-${step}-(\\d+)\\.io$`);
+  // Plain string checks, not a pattern built from the step id (REQ-392).
+  const head = `run-${step}-`;
   const lower = (await readdir(join(top, WORKTREES_FOLDER))).filter((f) => {
-    const n = own.exec(f)?.[1];
-    return n !== undefined && Number(n) < name.n;
+    if (!f.startsWith(head) || !f.endsWith('.io')) return false;
+    const n = f.slice(head.length, -'.io'.length);
+    return /^\d+$/.test(n) && Number(n) < name.n;
   });
   if (lower.length > 0) {
     await rmdir(join(top, name.io)).catch(() => undefined);
@@ -791,7 +793,7 @@ async function oneRun(
   // Handlers go on before the worktree is made and come off after the end line.
   for (const signal of RUN_SIGNALS) signals.on(signal, onSignal);
   let child: ChildResult | undefined;
-  let outcome: RunOutcome = 'failed';
+  let outcome: RunOutcome;
   let report: 'written' | 'none' = 'none';
   let verdict: 'pass' | 'fail' | 'none' = 'none';
   let problem: string | undefined;
