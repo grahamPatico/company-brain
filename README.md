@@ -12,6 +12,8 @@ Two essays motivate the design: "Motion is not progress" and "Rhythm beats heroi
 
 The full design is in [docs/design/outline.md](docs/design/outline.md).
 
+**What a simulation added.** Eleven simulated companies run for five years on bank accounts, QuickBooks, Drive and spreadsheets showed one failure above the rest: 81% of problems repeated an earlier one, and carrying rules forward in notes barely changed that (81.5% to 80.9%). Two thirds of people left with no handoff. The proposed answer, a learning loop that counts repeats, closes a miss only on a check that runs, and owns records by role, is in [docs/research/company-sim.md](docs/research/company-sim.md) and [SPEC-0003](docs/specs/learning-loop.md). The numbers are simulated, so they are a hypothesis for design partners to test.
+
 ## Status
 
 **Phase 0, plus the first slice of Phase 1. The design is untested.** By the evidence grading the design itself uses (tested, measured, own account, worked out), nobody has tested these rules together. The build plan is also the experiment, and results will be published either way.
