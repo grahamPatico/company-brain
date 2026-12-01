@@ -1,0 +1,59 @@
+# Ledger guard (SPEC-0018, draft): a sample to copy, inactive where it sits.
+# Copy it into .github/workflows/ and make "Ledger guard" a required check on a protected
+# branch; see README.md beside it. Without that, the guard only reports.
+#
+# pull_request_target runs this file and the guard's code as they are on the base branch, so a
+# pull request cannot rewrite the guard that judges it. The head is fetched as git objects and
+# read as data: no step checks out, installs or runs anything from the head.
+name: Ledger guard
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ledger-guard-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  guard:
+    name: Ledger guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out the base branch
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install (base branch)
+        run: pnpm install --frozen-lockfile
+
+      - name: Build (base branch)
+        run: pnpm build
+
+      - name: Fetch the pull request head as git objects
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: git fetch --no-tags origin "+refs/pull/${PR_NUMBER}/head:refs/remotes/pr/head"
+
+      - name: Run the guard
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: node packages/cli/dist/bin.js guard --base "$BASE_SHA" --head "$HEAD_SHA" --actor "$PR_AUTHOR" --ledger ledger

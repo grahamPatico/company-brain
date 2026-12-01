@@ -18,6 +18,7 @@ import { FrontMatterError, parseRecordText, stringifyRecord } from './frontmatte
 import { parseId } from './ids.js';
 import {
   handle,
+  idPattern,
   isoDate,
   RECORD_TYPES,
   roleName,
@@ -50,6 +51,20 @@ export const configSchema = z.strictObject({
   roles: z.array(z.strictObject({ name: roleName, holder: handle })).optional(),
   /** The most minutes one project step may be estimated at before it must be split (SPEC-0011). */
   step_max_minutes: z.number().int().positive().optional(),
+  /**
+   * Checker mode (SPEC-0018, REQ-288): names the accepted decision that lets proof stand in for a
+   * second person. Absent means off. `checkerMode` in gates.ts decides whether it counts as on.
+   */
+  checker_mode: z
+    .strictObject({
+      decision: z.string().regex(idPattern('DEC'), { error: 'must be an id like DEC-0001' }),
+    })
+    .optional(),
+  /**
+   * The code host logins of the people whose own changes `brain guard` accepts (SPEC-0018,
+   * REQ-288, REQ-296). The guard reads this list from the base ref only.
+   */
+  guard: z.strictObject({ people: z.array(handle) }).optional(),
 });
 
 export type LedgerConfig = z.infer<typeof configSchema>;
@@ -57,6 +72,7 @@ export type LedgerConfig = z.infer<typeof configSchema>;
 /**
  * Which rule a problem breaks. G1 to G3 are the Phase 1 gates; G4 and G5 are SPEC-0003; G6 is
  * SPEC-0004. `fresh`, `clock` and `scope` are the date warnings of SPEC-0016 and have no G number.
+ * `proof` is the checker proof check of SPEC-0018 (REQ-293).
  */
 export type IssueGate =
   | 'G1'
@@ -69,6 +85,7 @@ export type IssueGate =
   | 'link'
   | 'config'
   | 'step'
+  | 'proof'
   | 'fresh'
   | 'clock'
   | 'scope';

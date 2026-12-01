@@ -10,7 +10,15 @@ import {
   type RecordType,
   type WorkItem,
 } from './schemas.js';
-import { closeBlocker, isProject, isStep, stepsOf } from './steps.js';
+import {
+  checkerProof,
+  closeBlocker,
+  hasProofChecker,
+  isProject,
+  isStep,
+  STARTED_STATUSES,
+  stepsOf,
+} from './steps.js';
 import {
   allIds,
   findRecord,
@@ -337,6 +345,13 @@ export async function closeRecord(
     const blocker = closeBlocker(record);
     if (blocker !== undefined) throw new GateError(`refused to close step ${id}: ${blocker}`);
   }
+  // Checker proof (SPEC-0018, REQ-293): an item checked by proof closes only with proof on record.
+  if (hasProofChecker(ledger, record)) {
+    const proof = checkerProof(ledger, record);
+    if (!proof.ok) {
+      throw new GateError(`refused to close ${id}: its checker is proof and ${proof.reason}`);
+    }
+  }
   if (isProject(record)) {
     const live = stepsOf(ledger, id).filter((step) => isLive(step));
     if (live.length > 0) {
@@ -436,8 +451,6 @@ export interface ProposeResult {
 
 /** The mark a proposal carries when it edits the done test of a step already under way. */
 export const DONE_TEST_FLAG = 'changes the done test of a started step';
-
-const STARTED_STEP_STATUSES = new Set(['active', 'blocked', 'done']);
 
 /** The comment that carries a proposal's author label (REQ-231). */
 export const AUTHOR_COMMENT = '# proposed-by: ';
@@ -545,7 +558,7 @@ async function proposeOnce(
     record.data.type === 'work_item' &&
     data.type === 'work_item' &&
     isStep(ledger, record) &&
-    STARTED_STEP_STATUSES.has(record.data.status) &&
+    STARTED_STATUSES.has(record.data.status) &&
     data.done_test !== record.data.done_test
   ) {
     flags.push(

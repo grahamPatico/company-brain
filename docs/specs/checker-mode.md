@@ -5,10 +5,10 @@
 - Status: draft (the ledger record SPEC-0018 is the authority on status)
 - Updated: 2026-11-30
 - Depends on: phase 1 (REQ-005 risk classes, gate G1, the config file), SPEC-0011 (Step reports, Verifications, REQ-163 to REQ-165), SPEC-0015 (the proposal inbox and its archive, draft), SPEC-0017 (the digest and the weekly review agenda, draft; REQ-273, REQ-276, REQ-281, REQ-285)
-- Decision needed first: DEC-0012 (proposed). Checker mode changes a gate, so it is not switched on anywhere until a person accepts that decision. Once built it stays off: only an accepted decision named in `config.yaml` turns it on. The guard weakens no gate and does not wait on it.
+- Decision needed first: DEC-0012 (proposed). Checker mode changes a gate, so it is not switched on anywhere until a person accepts that decision. Its code is built (see the note below) and stays off: only an accepted decision named in `config.yaml` turns it on. The guard weakens no gate and does not wait on it.
 - Design source: the outside review of 2026-11-30, [docs/reviews/2026-11-30-neon.md](../reviews/2026-11-30-neon.md) (section 3, improvement 5), recorded as WI-0027 by SPEC-0014 (REQ-220); the design outline, [docs/design/outline.md](../design/outline.md) (L6 "Check: governance", section 5.5 gates 1 and 8)
 
-Nothing in this spec is built yet. Checker mode is not switched on anywhere: DEC-0012 is still proposed.
+Built on this draft at the owner's request (2026-11-30), before approval. Checker mode is not switched on anywhere: DEC-0012 is still proposed, and no `config.yaml` or `checker` value was changed. The build may change when the owner answers the open questions.
 
 ## In order to
 
@@ -219,7 +219,7 @@ WI-0027's own outcome (`./ledger` drops the placeholder) is the owner's step aft
 
 ## Open questions for the owner
 
-1. DEC-0012: accept, reject or change the gate change? "Checker mode" is not built and would stay off until the answer; a rejection drops it as described in "What this repository's own ledger does".
+1. DEC-0012: accept, reject or change the gate change? "Checker mode" is built but stays off until the answer; a rejection drops it as described in "What this repository's own ledger does".
 2. WI-0030 is `outward` and proof cannot check it. Name a second person, reclassify it, or accept that `tbd-checker` stays on that one item?
 3. Is the limit of two present owners right, and should the placeholder owner `tbd-checker` count toward it while it is still listed?
 4. May a command run on a developer's machine count as proof (this spec, labelled `command (local)`), or only a run in CI? Only-CI needs a job that can write the Verification back, which the template avoids.

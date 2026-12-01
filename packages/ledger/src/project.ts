@@ -7,7 +7,11 @@ import {
   type WriteResult,
 } from './operations.js';
 import { validateRecordData, type WorkItem } from './schemas.js';
+import { stripControl } from './operations.js';
 import {
+  COMMAND_LABELS,
+  hasProofChecker,
+  isCommandLabel,
   inertText,
   isVerdict,
   isProject,
@@ -177,16 +181,29 @@ async function appendToStep(
   }
 }
 
-async function requireStep(root: string, id: string): Promise<LedgerRecord<WorkItem>> {
+/** A record that takes Step reports and Verifications, and whether it is a step. */
+interface Checkable {
+  record: LedgerRecord<WorkItem>;
+  step: boolean;
+}
+
+/**
+ * A step, or a work item checked by proof that has a done test (SPEC-0018, REQ-292). Anything
+ * else is refused.
+ */
+async function requireCheckable(root: string, id: string): Promise<Checkable> {
   const ledger = await loadLedger(root);
   const record = findRecord(ledger, id);
   if (!record) throw new GateError(`${id} not found`);
-  if (record.data.type !== 'work_item' || !isStep(ledger, record)) {
-    throw new GateError(
-      `${id} is not a step; a step is a work item under a project with a done_test`,
-    );
+  if (record.data.type === 'work_item' && isStep(ledger, record)) {
+    return { record: record as LedgerRecord<WorkItem>, step: true };
   }
-  return record as LedgerRecord<WorkItem>;
+  if (hasProofChecker(ledger, record) && record.data.done_test !== undefined) {
+    return { record, step: false };
+  }
+  throw new GateError(
+    `${id} is not a step; a step is a work item under a project with a done_test (or, in checker mode, a work item with checker proof and a done_test)`,
+  );
 }
 
 /** The four parts of a Step report (REQ-163). */
@@ -254,7 +271,7 @@ export async function reportStep(
   report: StepReport,
   options: OperationOptions = {},
 ): Promise<WriteResult> {
-  const record = await requireStep(root, id);
+  const { record } = await requireCheckable(root, id);
   for (const [name, value] of [
     ['what changed', report.changed],
     ['evidence', report.evidence],
@@ -300,14 +317,33 @@ export async function verifyStep(
   evidence: string,
   options: OperationOptions = {},
 ): Promise<WriteResult> {
+  // Only a command run writes a command label (REQ-292): a typed verdict cannot pose as one.
+  if (isCommandLabel(by)) {
+    throw new GateError(
+      `refused: "${stripControl(by.trim())}" is the label of a command run; only "brain step-verify --run" writes it`,
+    );
+  }
+  return appendVerification(root, id, verdict, by, evidence, options);
+}
+
+/** Write a Verification section; shared by a typed verdict and a command run. */
+async function appendVerification(
+  root: string,
+  id: string,
+  verdict: Verdict,
+  by: string,
+  evidence: string,
+  options: OperationOptions,
+): Promise<WriteResult> {
   if (!isVerdict(verdict)) {
     throw new GateError('the verdict must be pass or fail');
   }
   const who = by.replace(/\s+/g, ' ').trim();
   if (who.length === 0) throw new GateError('say who or what verified the step (--by)');
   if (evidence.trim().length === 0) throw new GateError('a Verification needs evidence');
-  const record = await requireStep(root, id);
-  if (!stepProof(record.body).lastReport) {
+  const { record, step } = await requireCheckable(root, id);
+  // A work item checked by proof that is not a step may be verified without a Step report.
+  if (step && !stepProof(record.body).lastReport) {
     throw new GateError(`${id} has no Step report to verify; the worker writes one first`);
   }
   const today = options.today ?? todayIso();
@@ -322,6 +358,88 @@ export async function verifyStep(
     inertText(evidence),
   ].join('\n');
   return appendToStep(root, record, section, options);
+}
+
+/** The number of output lines a command Verification keeps as evidence (REQ-292). */
+export const COMMAND_OUTPUT_LINES = 20;
+
+/** The commands a done test names: every span inside single backticks, as written. */
+export function doneTestCommands(doneTest: string): string[] {
+  return [...doneTest.matchAll(/`([^`\n]+)`/g)].flatMap((m) => (m[1] ? [m[1]] : []));
+}
+
+/**
+ * Check that `command` may be run as proof for a record (REQ-292): the record takes
+ * Verifications and its done test names the command word for word inside backticks. Returns the
+ * command as written in the done test. Writes nothing.
+ */
+export async function commandForVerification(
+  root: string,
+  id: string,
+  command: string,
+): Promise<string> {
+  const { record } = await requireCheckable(root, id);
+  const doneTest = record.data.done_test ?? '';
+  const named = doneTestCommands(doneTest);
+  if (command.length === 0 || !named.includes(command)) {
+    throw new GateError(
+      `refused to run "${stripControl(command)}" for ${id}: its done_test does not name that command word for word inside backticks${
+        named.length > 0
+          ? `; it names ${named.map((c) => `\`${stripControl(c)}\``).join(', ')}`
+          : ''
+      }`,
+    );
+  }
+  return command;
+}
+
+/** One finished run of a done test command, as the CLI saw it (REQ-292). */
+export interface CommandRun {
+  command: string;
+  exitCode: number;
+  /** Standard output and standard error, in the order they came. */
+  output: string;
+  /** The commit checked out when it ran, when there is one. */
+  commit?: string;
+  /** True when the environment variable CI was `true`. */
+  ci: boolean;
+}
+
+/**
+ * Append a Verification written from a command run (REQ-292): pass on exit code 0, fail on
+ * anything else, `Verified by: command (ci)` or `command (local)`, and the command, exit code,
+ * commit and last 20 lines of output as evidence. Nobody types the verdict. It never changes
+ * status.
+ */
+export async function verifyByCommand(
+  root: string,
+  id: string,
+  run: CommandRun,
+  options: OperationOptions = {},
+): Promise<WriteResult> {
+  await commandForVerification(root, id, run.command);
+  const verdict: Verdict = run.exitCode === 0 ? 'pass' : 'fail';
+  const tail = inertText(stripControl(run.output))
+    .split('\n')
+    .slice(-COMMAND_OUTPUT_LINES)
+    .map((line) => `    ${line}`);
+  const evidence = [
+    `Command: \`${stripControl(run.command)}\``,
+    `Exit code: ${String(run.exitCode)}`,
+    ...(run.commit !== undefined ? [`Commit: ${stripControl(run.commit)}`] : []),
+    '',
+    `Output (last ${String(COMMAND_OUTPUT_LINES)} lines):`,
+    '',
+    ...(tail.some((line) => line.trim().length > 0) ? tail : ['    (no output)']),
+  ].join('\n');
+  return appendVerification(
+    root,
+    id,
+    verdict,
+    run.ci ? COMMAND_LABELS.ci : COMMAND_LABELS.local,
+    evidence,
+    options,
+  );
 }
 
 export interface StepInput {
