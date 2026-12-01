@@ -54,6 +54,12 @@ pnpm run ci         # everything above, in order; must pass before you hand work
 - Propose with `ledger_propose` (MCP) or by adding a record with status `proposed` in a pull request. Proposals for existing records go to `ledger/proposals/<ID>-<n>.md`.
 - Run `pnpm check:ledger` after any change under `ledger/`.
 
+## Reviewing proposals (a person only)
+
+Proposals wait in `ledger/proposals/` until a person reviews them (SPEC-0015, draft). `brain proposals` lists them (`--in-place` adds work items proposed in place), and `brain proposal <name>` shows exactly what one would change; both only read. A person runs `brain approve <name>` or `brain reject <name> --reason "<text>"` on a terminal, or uses Proposals in `brain app`. Approve runs the gates first and writes nothing if any refuses. Every reviewed proposal moves to `ledger/proposals/archive/` with who, when and the outcome; that archive is the trail and is never edited.
+
+Agents never run `brain approve` or `brain reject`, and never click Approve or Reject in the workspace. Pass `author` to `ledger_propose` so the reviewer sees who it says it is from.
+
 ## Working on a project step
 
 A big project is a work item of kind `project` whose child steps each carry a `done_test` (SPEC-0011, draft).

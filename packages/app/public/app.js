@@ -1325,11 +1325,317 @@ async function viewRecord(id) {
   ];
 }
 
+// ---------- the proposal inbox (SPEC-0015) ----------
+// Proposal text was written by agents. It is shown as text only, and status words such as
+// STALE and WARNING are written out, never shown by color alone.
+
+function shown(value) {
+  if (value === undefined) return '(none)';
+  return typeof value === 'string' ? value : JSON.stringify(value);
+}
+
+function proposalFlags(p) {
+  return [
+    p.stale ? tag('STALE', 'warn') : null,
+    p.warnings && p.warnings.length ? tag('WARNING', 'bad') : null,
+    p.kind === 'unreadable' ? tag('UNREADABLE', 'bad') : null,
+  ];
+}
+
+async function review(path, body, done) {
+  try {
+    const result = await post(path, { ...body, as: person });
+    await load();
+    say(done(result));
+    if (location.hash === '#proposals') render();
+    else location.hash = '#proposals';
+    return true;
+  } catch (error) {
+    say(`Not saved. ${error.message}`);
+    return false;
+  }
+}
+
+function rejectForm(label, path, body) {
+  openForm(
+    `Reject ${label}`,
+    [{ name: 'reason', label: 'Why (required, one line)', type: 'textarea', required: true }],
+    'Reject',
+    (values) =>
+      String(values.reason || '').trim()
+        ? review(
+            path,
+            { ...body, reason: values.reason },
+            () => `Rejected ${label}. No record changed.`,
+          )
+        : (say('Not saved. Reject needs a reason.'), false),
+  );
+}
+
+async function viewProposals() {
+  const res = await fetch('/api/proposals');
+  const data = await res.json();
+  if (!res.ok) return [h('h1', {}, 'Proposals'), h('p', { class: 'notice bad' }, data.error)];
+  const waiting = data.proposals;
+  const inPlace = data.inPlace;
+  const waitingList = waiting.length
+    ? h(
+        'ul',
+        { class: 'rows' },
+        waiting.map((p) =>
+          h(
+            'li',
+            { class: 'row-item' },
+            h(
+              'div',
+              { class: 'row-main' },
+              h('a', { href: `#p/${p.name}`, class: 'row-title' }, p.title || p.name),
+              h(
+                'div',
+                { class: 'row-meta' },
+                h('span', { class: 'id' }, p.name),
+                h('span', {}, p.kind === 'new' ? `New ${p.target}` : `Change to ${p.target}`),
+                h('span', {}, `Says it is from ${p.author}`),
+                p.ageDays !== undefined ? h('span', {}, `${p.ageDays} d old`) : null,
+                proposalFlags(p),
+              ),
+            ),
+            h(
+              'div',
+              { class: 'actions' },
+              h('a', { class: 'btn', href: `#p/${p.name}` }, 'Review'),
+            ),
+          ),
+        ),
+      )
+    : h('p', { class: 'empty' }, 'Nothing waiting. Agents propose with ledger_propose.');
+  const inPlaceList = inPlace.length
+    ? h(
+        'ul',
+        { class: 'rows' },
+        inPlace.map((item) =>
+          h(
+            'li',
+            { class: 'row-item' },
+            h(
+              'div',
+              { class: 'row-main' },
+              link(item.id, item.title),
+              h(
+                'div',
+                { class: 'row-meta' },
+                h('span', { class: 'id' }, item.id),
+                h('span', {}, `Owner ${whoName(item.owner)}`),
+                h('span', {}, `${item.ageDays} d old`),
+              ),
+            ),
+            h(
+              'div',
+              { class: 'actions' },
+              h(
+                'button',
+                {
+                  type: 'button',
+                  class: 'btn primary',
+                  onclick: () =>
+                    review(
+                      `/api/approve/${item.id}`,
+                      {},
+                      () => `Accepted ${item.id}: it is ready.`,
+                    ),
+                },
+                'Accept',
+              ),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  class: 'btn',
+                  onclick: () => rejectForm(item.id, `/api/reject/${item.id}`, {}),
+                },
+                'Reject',
+              ),
+            ),
+          ),
+        ),
+      )
+    : h('p', { class: 'empty' }, 'No work items proposed in place.');
+  return [
+    h('h1', {}, 'Proposals'),
+    h(
+      'p',
+      { class: 'muted' },
+      'What agents proposed, oldest first. Open one to see exactly what it would change. Approve runs the gates first; every reviewed proposal is kept in proposals/archive/.',
+    ),
+    section('Waiting', waiting.length, waitingList),
+    section('Proposed in place', inPlace.length, inPlaceList),
+  ];
+}
+
+async function viewProposal(name) {
+  const res = await fetch(`/api/proposal/${encodeURIComponent(name)}`);
+  const d = await res.json();
+  if (!res.ok)
+    return [h('h1', {}, 'Proposal not found'), h('p', {}, d.error || `${name} is not waiting.`)];
+  const p = d.entry;
+  const rows = [
+    ...d.added.map((c) => ['Added', c.field, '', shown(c.new)]),
+    ...d.removed.map((c) => ['Removed', c.field, shown(c.old), '']),
+    ...d.changed.map((c) => ['Changed', c.field, shown(c.old), shown(c.new)]),
+  ];
+  const approve = () => {
+    const send = () =>
+      review(
+        '/api/approve',
+        { name, digest: d.digest, allow_stale: p.stale },
+        (r) => `Approved ${r.id}. Archived at ${r.archived}.`,
+      );
+    if (!p.stale) return send();
+    openForm(
+      `Approve a stale proposal for ${p.target}?`,
+      [
+        {
+          name: 'confirm',
+          label: `${p.target} changed after this proposal was written. Approving puts back the old values in the table. Type ${p.target} to go ahead.`,
+          required: true,
+        },
+      ],
+      'Approve anyway',
+      (values) =>
+        String(values.confirm || '').trim() === p.target
+          ? send()
+          : (say(`Not saved. Type ${p.target} to approve a stale proposal.`), false),
+    );
+    return undefined;
+  };
+  return [
+    h('p', { class: 'muted small' }, h('a', { href: '#proposals' }, 'Proposals'), ` · ${p.file}`),
+    h('h1', {}, p.title || p.name),
+    h(
+      'p',
+      { class: 'row-meta' },
+      h('span', {}, p.kind === 'new' ? `New record ${p.target}` : `Change to ${p.target}`),
+      h('span', {}, `Says it is from ${p.author}`),
+      p.ageDays !== undefined ? h('span', {}, `${p.ageDays} d old`) : null,
+      proposalFlags(p),
+    ),
+    p.stale
+      ? h(
+          'div',
+          { class: 'notice bad' },
+          `STALE: ${p.target} changed after this proposal was written. Approving it puts back the older values shown below.`,
+        )
+      : null,
+    p.warnings.length
+      ? h(
+          'div',
+          { class: 'notice bad' },
+          p.warnings.map((w) => h('div', { class: 'small' }, `WARNING: ${w}`)),
+        )
+      : null,
+    p.kind === 'unreadable'
+      ? h('div', { class: 'notice bad' }, `UNREADABLE: ${p.reason}. It can only be rejected.`)
+      : null,
+    h(
+      'div',
+      { class: 'actions' },
+      p.kind === 'unreadable'
+        ? null
+        : h('button', { type: 'button', class: 'btn primary', onclick: approve }, 'Approve'),
+      h(
+        'button',
+        {
+          type: 'button',
+          class: 'btn',
+          onclick: () => rejectForm(name, '/api/reject', { name }),
+        },
+        'Reject',
+      ),
+    ),
+    p.kind === 'unreadable'
+      ? null
+      : section(
+          'Fields',
+          rows.length,
+          rows.length
+            ? h(
+                'div',
+                { class: 'table-wrap' },
+                h(
+                  'table',
+                  {},
+                  h(
+                    'thead',
+                    {},
+                    h(
+                      'tr',
+                      {},
+                      ['Change', 'Field', 'Now', 'Proposed'].map((c) =>
+                        h('th', { scope: 'col' }, c),
+                      ),
+                    ),
+                  ),
+                  h(
+                    'tbody',
+                    {},
+                    rows.map((r) =>
+                      h(
+                        'tr',
+                        {},
+                        r.map((c) => h('td', {}, c)),
+                      ),
+                    ),
+                  ),
+                ),
+              )
+            : h('p', { class: 'empty' }, 'No field changes.'),
+          h(
+            'p',
+            { class: 'small muted' },
+            `${d.same} field(s) unchanged. The ledger sets updated.`,
+          ),
+        ),
+    p.kind === 'unreadable'
+      ? null
+      : section(
+          'Body',
+          undefined,
+          h(
+            'p',
+            {},
+            d.body.changed
+              ? `${d.body.added} line(s) added, ${d.body.removed} line(s) removed.`
+              : 'Unchanged.',
+          ),
+          d.body.headings.length
+            ? h(
+                'ul',
+                {},
+                d.body.headings.map((x) => h('li', {}, `Adds section: ${x}`)),
+              )
+            : null,
+          d.body.changed && d.body.lines
+            ? h(
+                'details',
+                {},
+                h('summary', {}, 'Show the full body diff'),
+                h(
+                  'pre',
+                  { class: 'brief' },
+                  d.body.lines.map((l) => `${l.op} ${l.text}\n`).join(''),
+                ),
+              )
+            : null,
+        ),
+  ];
+}
+
 // ---------- routing and chrome ----------
 
 const VIEWS = {
   today: viewToday,
   triage: viewTriage,
+  proposals: viewProposals,
   mine: viewMine,
   board: viewBoard,
   routines: viewRoutines,
@@ -1342,6 +1648,7 @@ const VIEWS = {
 const TITLES = {
   today: 'Today',
   triage: 'Triage',
+  proposals: 'Proposals',
   mine: 'My work',
   board: 'Board',
   routines: 'Routines',
@@ -1360,20 +1667,39 @@ function drawChrome() {
   const count = state.agenda.triage.length;
   document.getElementById('triage-count').textContent = count ? String(count) : '';
   document.getElementById('triage-count').setAttribute('aria-label', `${count} to sort`);
+  const waiting = state.proposalsWaiting || 0;
+  const badge = document.getElementById('proposal-count');
+  badge.textContent = waiting ? String(waiting) : '';
+  badge.setAttribute('aria-label', `${waiting} waiting`);
 }
+
+// A Map, so a name from the address bar can only ever pick one of these views.
+const VIEW_BY_NAME = new Map(Object.entries(VIEWS));
 
 let lastRoute = null;
 async function render() {
   const hash = location.hash.slice(1) || 'today';
   const recordMatch = /^r\/([A-Z]+-\d{4,})$/.exec(hash);
-  const name = recordMatch ? null : Object.hasOwn(VIEWS, hash) ? hash : 'today';
+  const proposalMatch = /^p\/([A-Z]+-\d{4,}-\d+)$/.exec(hash);
+  const name = recordMatch
+    ? null
+    : proposalMatch
+      ? 'proposals'
+      : VIEW_BY_NAME.has(hash)
+        ? hash
+        : 'today';
   for (const a of document.querySelectorAll('#nav a')) {
     if (a.dataset.view === name) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
   }
-  const content = recordMatch ? await viewRecord(recordMatch[1]) : VIEWS[name]();
+  const content = recordMatch
+    ? await viewRecord(recordMatch[1])
+    : proposalMatch
+      ? await viewProposal(proposalMatch[1])
+      : await (VIEW_BY_NAME.get(name) ?? VIEWS.today)();
   view.replaceChildren(...content.flat().filter(Boolean));
-  document.title = `${recordMatch ? recordMatch[1] : TITLES[name]} · company-brain`;
+  const heading = recordMatch ? recordMatch[1] : proposalMatch ? proposalMatch[1] : TITLES[name];
+  document.title = `${heading} · company-brain`;
   if (lastRoute !== hash) {
     lastRoute = hash;
     document.getElementById('main').focus({ preventScroll: true });

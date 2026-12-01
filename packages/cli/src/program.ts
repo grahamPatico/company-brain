@@ -1,6 +1,7 @@
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { readFile, writeFile } from 'node:fs/promises';
+import { createInterface } from 'node:readline/promises';
 import { startWorkspace } from '@company-brain/app';
 import {
   activateWorkItem,
@@ -48,6 +49,19 @@ import {
   type LedgerRecord,
   type OperationOptions,
   type WriteResult,
+  acceptProposed,
+  approveProposal,
+  diffProposal,
+  findRecord,
+  listProposals,
+  listProposedInPlace,
+  oneLine,
+  stripControl,
+  proposedInPlaceId,
+  rejectProposal,
+  rejectProposed,
+  type ProposalDiff,
+  type ProposalEntry,
 } from '@company-brain/ledger';
 import { Command, CommanderError, Option } from 'commander';
 import { parse as parseYaml } from 'yaml';
@@ -57,6 +71,89 @@ export interface RunContext {
   env?: Record<string, string | undefined>;
   stdout?: (text: string) => void;
   stderr?: (text: string) => void;
+  /** Whether standard input is a terminal. Defaults to process.stdin.isTTY (REQ-241). */
+  isTTY?: boolean;
+  /** Ask one question on the terminal and return the answer. Defaults to readline. */
+  ask?: (question: string) => Promise<string>;
+}
+
+async function askTerminal(question: string): Promise<string> {
+  const rl = createInterface({ input: process.stdin, output: process.stderr });
+  try {
+    return await rl.question(question);
+  } finally {
+    rl.close();
+  }
+}
+
+/** Show any value from a proposal as one line of data, with control characters removed. */
+function shown(value: unknown): string {
+  if (value === undefined) return '(none)';
+  return oneLine(typeof value === 'string' ? value : JSON.stringify(value));
+}
+
+function entryLine(entry: ProposalEntry): string {
+  const bits = [
+    entry.name.padEnd(14),
+    (entry.target || '?').padEnd(10),
+    entry.kind.padEnd(10),
+    `says it is from ${entry.author}`,
+    entry.ageDays !== undefined ? `${String(entry.ageDays)} d` : '',
+  ];
+  if (entry.stale) bits.push('STALE');
+  if (entry.warnings.length > 0) bits.push('WARNING');
+  if (entry.reason) bits.push(`(${oneLine(entry.reason)})`);
+  return `  ${bits.filter(Boolean).join('  ')}`;
+}
+
+/** The diff of one proposal as plain text lines (REQ-240). */
+export function formatProposalDiff(diff: ProposalDiff): string[] {
+  const { entry } = diff;
+  const lines = [
+    `Proposal ${entry.file}`,
+    `  target:  ${entry.target || '?'} (${entry.kind}${entry.type ? `, ${entry.type}` : ''})`,
+    `  title:   ${shown(entry.title)}`,
+    `  author:  says it is from ${entry.author}`,
+    `  age:     ${entry.ageDays !== undefined ? `${String(entry.ageDays)} days (written ${entry.updated ?? '?'})` : 'unknown'}`,
+  ];
+  if (entry.stale) {
+    lines.push(
+      '  STALE: the record changed after this proposal; approving it puts back the old values shown below',
+    );
+  }
+  for (const warning of entry.warnings) lines.push(`  WARNING: ${warning}`);
+  if (entry.kind === 'unreadable') {
+    lines.push(`  UNREADABLE: ${shown(entry.reason)}. It can only be rejected.`);
+    return lines;
+  }
+  lines.push('', 'Fields');
+  if (diff.added.length + diff.removed.length + diff.changed.length === 0) {
+    lines.push('  no field changes');
+  }
+  for (const c of diff.added) lines.push(`  + ${c.field}: ${shown(c.new)}`);
+  for (const c of diff.removed) lines.push(`  - ${c.field}: ${shown(c.old)}`);
+  for (const c of diff.changed) {
+    lines.push(
+      `  ~ ${c.field}: ${shown(c.old)}`,
+      `  ${' '.repeat(c.field.length + 2)}-> ${shown(c.new)}`,
+    );
+  }
+  lines.push(`  (${String(diff.same)} field(s) unchanged; updated is set by the ledger)`);
+  lines.push('', 'Body');
+  if (!diff.body.changed) lines.push('  unchanged');
+  else {
+    lines.push(
+      `  ${String(diff.body.added)} line(s) added, ${String(diff.body.removed)} line(s) removed`,
+    );
+    for (const heading of diff.body.headings) lines.push(`  adds section: ${heading}`);
+  }
+  if (diff.body.lines) {
+    lines.push('', 'Body diff');
+    for (const line of diff.body.lines) {
+      lines.push(`  ${line.op} ${stripControl(line.text)}`);
+    }
+  }
+  return lines;
 }
 
 const { version } = createRequire(import.meta.url)('../package.json') as { version: string };
@@ -869,6 +966,159 @@ export function createProgram(context: RunContext = {}): Command {
           );
       },
     );
+
+  const confirm = async (target: string, verb: string): Promise<void> => {
+    const tty: boolean = context.isTTY ?? process.stdin.isTTY;
+    if (!tty) {
+      throw new GateError(
+        `brain ${verb} asks a person to type the target id on a terminal, and standard input is not a terminal; nothing changed`,
+      );
+    }
+    const ask = context.ask ?? askTerminal;
+    // Closing the prompt (Ctrl+D or Ctrl+C) rejects the question; that is a cancel, not a crash.
+    const answer = (
+      await ask(`Type ${target} to ${verb} it (anything else cancels): `).catch(() => '')
+    ).trim();
+    if (answer !== target) throw new GateError(`${verb} cancelled; nothing changed`);
+  };
+
+  program
+    .command('proposals')
+    .description('list proposals waiting for a person (SPEC-0015); writes nothing')
+    .option('--in-place', 'also list work items proposed in place')
+    .option('--json', 'print JSON')
+    .action(async (opts: { inPlace?: boolean; json?: boolean }) => {
+      const { root, options } = globals();
+      const ledger = await loadLedger(root);
+      const today = options.today ?? todayIso();
+      const waiting = await listProposals(ledger, today);
+      const inPlace = opts.inPlace ? listProposedInPlace(ledger, today) : undefined;
+      if (opts.json) {
+        println(JSON.stringify({ proposals: waiting, ...(inPlace ? { inPlace } : {}) }, null, 2));
+        return;
+      }
+      if (waiting.length === 0) println(`No proposals waiting in ${label()}/proposals.`);
+      else {
+        println(`Proposals waiting in ${label()}/proposals, oldest first:`);
+        for (const entry of waiting) println(entryLine(entry));
+      }
+      println(`${String(waiting.length)} waiting.`);
+      if (inPlace) {
+        println('');
+        println('Proposed in place (work items with status proposed):');
+        if (inPlace.length === 0) println('  none');
+        for (const item of inPlace) {
+          println(
+            `  ${item.id.padEnd(10)} ${oneLine(item.title)} (owner ${item.owner}, ${String(item.ageDays)} d)`,
+          );
+        }
+        println(`${String(inPlace.length)} proposed in place.`);
+      }
+      println(
+        'Read one with brain proposal <name>. A person approves or rejects; agents never do.',
+      );
+    });
+
+  const printInPlace = (record: LedgerRecord): void => {
+    const data = record.data as unknown as Record<string, unknown>;
+    println(`Work item proposed in place: ${record.id} (${record.file})`);
+    for (const [key, value] of Object.entries(data)) println(`  ${key}: ${shown(value)}`);
+    if (record.body.trim()) {
+      println('');
+      for (const line of record.body.trimEnd().split('\n')) println(`  ${oneLine(line)}`);
+    }
+  };
+
+  program
+    .command('proposal')
+    .description('show what one proposal would change; writes nothing')
+    .argument('<file>', 'a name such as WI-0008-1, or the id of a work item proposed in place')
+    .option('--body', 'print the full line by line body diff')
+    .option('--json', 'print JSON')
+    .action(async (file: string, opts: { body?: boolean; json?: boolean }) => {
+      const { root, options } = globals();
+      const ledger = await loadLedger(root);
+      const inPlace = proposedInPlaceId(ledger, file);
+      if (inPlace !== undefined) {
+        const record = findRecord(ledger, inPlace);
+        if (record === undefined) return;
+        if (opts.json)
+          println(JSON.stringify({ id: record.id, data: record.data, body: record.body }, null, 2));
+        else printInPlace(record);
+        return;
+      }
+      const diff = await diffProposal(ledger, file, {
+        today: options.today ?? todayIso(),
+        body: opts.body === true,
+      });
+      if (opts.json) println(JSON.stringify(diff, null, 2));
+      else for (const line of formatProposalDiff(diff)) println(line);
+    });
+
+  program
+    .command('approve')
+    .description('a person approves one proposal after reading its diff; gates run first')
+    .argument('<file>', 'a name such as WI-0008-1, or the id of a work item proposed in place')
+    .option('--as <handle>', 'who approves (default: BRAIN_AS or the first owner)')
+    .option('--stale-ok', 'approve a stale proposal, putting back the older values it holds')
+    .action(async (file: string, opts: { as?: string; staleOk?: boolean }) => {
+      const { root, options } = globals();
+      const ledger = await loadLedger(root);
+      const who = person(ledger, opts.as);
+      const inPlace = proposedInPlaceId(ledger, file);
+      if (inPlace !== undefined) {
+        const record = findRecord(ledger, inPlace);
+        if (record) printInPlace(record);
+        println('');
+        await confirm(inPlace, 'approve');
+        const result = await acceptProposed(root, inPlace, who, options);
+        println(`Accepted ${result.id} (${result.file}): status ${result.data.status}`);
+        return;
+      }
+      const diff = await diffProposal(ledger, file, { today: options.today ?? todayIso() });
+      for (const line of formatProposalDiff(diff)) println(line);
+      println('');
+      await confirm(diff.entry.target, 'approve');
+      const result = await approveProposal(root, file, who, {
+        ...options,
+        digest: diff.digest,
+        ...(opts.staleOk ? { allowStale: true } : {}),
+      });
+      println(
+        result.written
+          ? `Approved: wrote ${result.written}. Archived the proposal at ${result.archived}.`
+          : `Approved with no differences: no record written. Archived the proposal at ${result.archived}.`,
+      );
+    });
+
+  program
+    .command('reject')
+    .description('a person rejects one proposal with a reason; no record changes')
+    .argument('<file>', 'a name such as WI-0008-1, or the id of a work item proposed in place')
+    .requiredOption('--reason <text>', 'why, in one line')
+    .option('--as <handle>', 'who rejects (default: BRAIN_AS or the first owner)')
+    .action(async (file: string, opts: { reason: string; as?: string }) => {
+      const { root, options } = globals();
+      if (oneLine(opts.reason).length === 0) throw new UsageError('reject needs --reason <text>');
+      const ledger = await loadLedger(root);
+      const who = person(ledger, opts.as);
+      const inPlace = proposedInPlaceId(ledger, file);
+      if (inPlace !== undefined) {
+        const record = findRecord(ledger, inPlace);
+        if (record) printInPlace(record);
+        println('');
+        await confirm(inPlace, 'reject');
+        const result = await rejectProposed(root, inPlace, who, opts.reason, options);
+        println(`Rejected ${result.id} (${result.file}): status ${result.data.status}`);
+        return;
+      }
+      const diff = await diffProposal(ledger, file, { today: options.today ?? todayIso() });
+      for (const line of formatProposalDiff(diff)) println(line);
+      println('');
+      await confirm(diff.entry.target || diff.entry.name, 'reject');
+      const result = await rejectProposal(root, file, who, opts.reason, options);
+      println(`Rejected: no record changed. Archived the proposal at ${result.archived}.`);
+    });
 
   program
     .command('app')

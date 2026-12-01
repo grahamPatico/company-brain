@@ -29,6 +29,10 @@ import {
 
 export const CONFIG_FILE = 'config.yaml';
 export const PROPOSALS_FOLDER = 'proposals';
+/** Where reviewed proposals are kept as a trail (SPEC-0015, REQ-235 to REQ-237). Never live data. */
+export const PROPOSALS_ARCHIVE_FOLDER = 'proposals/archive';
+/** A proposal file name: the target id, a hyphen and a number, such as WI-0008-1.md. */
+export const PROPOSAL_NAME_RE = /^([A-Z]+-\d{4,})-(\d+)\.md$/;
 
 export const configSchema = z.strictObject({
   owners: z.array(
@@ -90,6 +94,11 @@ export interface Ledger {
    */
   invalidIds: string[];
   proposals: ProposalFile[];
+  /**
+   * File names in proposals/archive/. Their contents are never read as live data, but their
+   * ids and numbers are never reused (REQ-237).
+   */
+  archived?: string[];
   /** Problems found while reading files (schema, config, file layout). */
   loadIssues: Issue[];
 }
@@ -261,12 +270,29 @@ export async function loadLedger(root: string): Promise<Ledger> {
       if (!(error instanceof FrontMatterError)) throw error;
       loadIssues.push({ gate: 'schema', file, message: error.message });
       // A proposal that does not parse still reserves the id in its file name.
-      const reserved = /^([A-Z]+-\d{4,})-\d+\.md$/.exec(name)?.[1];
+      const reserved = PROPOSAL_NAME_RE.exec(name)?.[1];
       if (reserved !== undefined && parseId(reserved)) invalidIds.push(reserved);
     }
   }
 
-  return { root, config, records, invalidIds, proposals, loadIssues };
+  const archived = await archivedProposalNames(root);
+  return { root, config, records, invalidIds, proposals, archived, loadIssues };
+}
+
+/**
+ * The Markdown file names in proposals/archive/. Only the names are read (REQ-237): the archive
+ * is a trail, not live data, so its contents are never loaded or validated. A symbolic link in
+ * place of the folder is ignored.
+ */
+export async function archivedProposalNames(root: string): Promise<string[]> {
+  const dir = join(root, PROPOSALS_ARCHIVE_FOLDER);
+  try {
+    const stats = await lstat(dir);
+    if (stats.isSymbolicLink() || !stats.isDirectory()) return [];
+  } catch {
+    return [];
+  }
+  return (await readdir(dir)).filter((name) => name.endsWith('.md')).sort();
 }
 
 /** Every id in use, including invalid records and ids reserved by new-record proposals. */
@@ -275,6 +301,11 @@ export function allIds(ledger: Ledger): string[] {
   for (const proposal of ledger.proposals) {
     const id = proposal.data.id;
     if (typeof id === 'string' && parseId(id)) ids.push(id);
+  }
+  // An id once given to a new-record proposal stays taken after the proposal is archived.
+  for (const name of ledger.archived ?? []) {
+    const id = PROPOSAL_NAME_RE.exec(name)?.[1];
+    if (id !== undefined && parseId(id)) ids.push(id);
   }
   return ids;
 }
@@ -378,11 +409,15 @@ export async function writeRecord(
   return file;
 }
 
-/** File names in proposals/, including ones that do not parse, so numbers are never reused. */
+/**
+ * File names in proposals/ and proposals/archive/, including ones that do not parse, so numbers
+ * are never reused (REQ-237).
+ */
 export async function proposalFileNames(root: string): Promise<string[]> {
   const dir = join(root, PROPOSALS_FOLDER);
   if (!existsSync(dir)) return [];
-  return (await readdir(dir)).filter((name) => name.endsWith('.md'));
+  const live = (await readdir(dir)).filter((name) => name.endsWith('.md'));
+  return [...live, ...(await archivedProposalNames(root))];
 }
 
 export function renderConfig(config: LedgerConfig): string {
