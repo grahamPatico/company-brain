@@ -57,7 +57,7 @@ const item = (n: number, title = `Item ${String(n)}`, extra: Record<string, unkn
 /** One page of items for REPO, then an empty list. */
 const issues =
   (items: unknown[]): Route =>
-  (call) => {
+  (...[call]) => {
     const url = new URL(call.url);
     if (url.pathname !== `/repos/${REPO}/issues`) return undefined;
     return json(url.searchParams.get('page') === '1' ? items : []);
