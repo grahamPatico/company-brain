@@ -232,8 +232,18 @@ const FORBIDDEN_PARTS = new Set(['__proto__', 'constructor', 'prototype']);
  * Parse `key=value` pairs. Values are read as YAML, so `3`, `[a, b]` and `{x: 1}` work, except a
  * fact's `value`, which is kept exactly as typed.
  */
+/** A nested field tree built in Maps, so no key is ever written onto an object's prototype chain. */
+type FieldTree = Map<string, unknown>;
+
+/** Turn a field tree into plain objects; `Object.fromEntries` defines own properties only. */
+function treeToObject(tree: FieldTree): Record<string, unknown> {
+  return Object.fromEntries(
+    [...tree].map(([k, v]) => [k, v instanceof Map ? treeToObject(v as FieldTree) : v]),
+  );
+}
+
 export function parseAssignments(pairs: readonly string[]): Record<string, unknown> {
-  const fields: Record<string, unknown> = {};
+  const fields: FieldTree = new Map();
   for (const pair of pairs) {
     const eq = pair.indexOf('=');
     if (eq <= 0) throw new UsageError(`--set expects key=value, got "${pair}"`);
@@ -258,16 +268,19 @@ export function parseAssignments(pairs: readonly string[]): Record<string, unkno
     if (typeof value !== 'string' && isIsoDate(raw.trim())) value = raw.trim();
     let target = fields;
     for (const part of path.slice(0, -1)) {
-      const existing = Object.hasOwn(target, part) ? target[part] : undefined;
-      if (typeof existing !== 'object' || existing === null || Array.isArray(existing)) {
-        target[part] = {};
+      const existing = target.get(part);
+      if (existing instanceof Map) {
+        target = existing as FieldTree;
+      } else {
+        const child: FieldTree = new Map();
+        target.set(part, child);
+        target = child;
       }
-      target = target[part] as Record<string, unknown>;
     }
     const last = path[path.length - 1] ?? '';
-    target[last] = value;
+    target.set(last, value);
   }
-  return fields;
+  return treeToObject(fields);
 }
 
 function collect(value: string, previous: string[]): string[] {

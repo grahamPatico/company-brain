@@ -355,6 +355,13 @@ describe('parseAssignments', () => {
     }
     expect(({} as Record<string, unknown>).status).toBeUndefined();
   });
+
+  it('REQ-021 builds plain own properties, and a later dotted key replaces an earlier scalar', () => {
+    const fields = parseAssignments(['budget=5', 'budget.max_cost_usd=2', 'kind=task']);
+    expect(fields).toEqual({ budget: { max_cost_usd: 2 }, kind: 'task' });
+    expect(Object.getPrototypeOf(fields)).toBe(Object.prototype);
+    expect(Object.getPrototypeOf(fields.budget)).toBe(Object.prototype);
+  });
 });
 
 describe('learning loop commands', () => {
