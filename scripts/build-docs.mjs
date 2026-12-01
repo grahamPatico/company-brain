@@ -26,7 +26,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const REPO_URL = 'https://github.com/grahamPatico/company-brain';
 export const BRANCH = 'main';
-export const SITE_NAME = 'company-brain';
+// The display name (SPEC-0014, REQ-200). The repository is still company-brain.
+export const SITE_NAME = 'Headway';
 export const STATUSES = ['built', 'partly built', 'planned'];
 
 /** An error tied to a file and line, so the build can say where it failed. */
