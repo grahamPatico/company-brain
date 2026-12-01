@@ -122,7 +122,7 @@ Metrics for ledger on 2026-11-24
 | **My work** | Everything you own that is still open, including work owned through a role. |
 | **Board** | Open work by state, filtered by owner. Every card names its owner. |
 | **Routines** | Recurring work such as the weekly blog: owner, cadence, next due, late or on track, last done. "Mark done" moves it to the next date. |
-| **Goals, Plans, Knowledge, Activity** | Goals with their linked work, specs waiting for review, facts with the pages that repeat them, decisions, lessons, and a timeline of every dated change. |
+| **Goals, Plans, Knowledge, Activity** | Goals with their linked work, specs waiting for review, facts with the pages that repeat them, decisions, lessons, and a timeline of every dated change. Goals draws a timeline of each goal with its milestones, Plans draws a progress bar per open project with its exit clock, and Knowledge draws a freshness map of facts and tracked pages; a project page shows its steps and a fact page shows what it depends on and feeds. Each chart has a "View as table" equivalent. |
 | **Ask an AI** | The context brief (below), a copy button, and how to hand it to Claude, an MCP client or any model through OpenRouter. |
 
 The **New** button (or the `n` key) creates any record from a form. Every record page has **Edit** (fields and body), a fact has **Change the claim**, and a surface or fact has **Mark verified**. Each of these is a normal edit to a ledger file, run through the same gates as the CLI. See the [workspace guide](docs/guide/workspace.md) and [write and edit](docs/guide/write-and-edit.md).
@@ -173,10 +173,10 @@ Run `brain --help`, or `brain <command> --help`, for every option. Every command
 | Area | Commands | Guide |
 |---|---|---|
 | Set up and records | `init`, `new`, `list`, `find` | [quick start](docs/guide/quickstart.md) |
-| Work and gates | `next`, `close`, `stop`, `check`, `handoff` | [ledger and gates](docs/guide/ledger-and-gates.md) |
+| Work and gates | `next`, `close`, `stop`, `check`, `handoff`, `goal-plan` | [ledger and gates](docs/guide/ledger-and-gates.md) |
 | The daily loop | `capture`, `triage`, `plan`, `today`, `todo`, `routine-done`, `app` | [workspace](docs/guide/workspace.md) |
 | Facts and copies | `change`, `verify`, `impact`, `trace`, `render`, `scan` | [render and scan](docs/guide/render-and-scan.md) |
-| Measure and review | `timeline`, `metrics`, `repeats`, `digest`, `review`, `retro` | [memory and history](docs/guide/memory-and-history.md), [retro](docs/guide/retro.md) |
+| Measure and review | `timeline`, `metrics`, `repeats`, `digest`, `review`, `retro`, `status-page` | [memory and history](docs/guide/memory-and-history.md), [retro](docs/guide/retro.md) |
 | Agents | `context`, `step`, `brief`, `project`, `step-report`, `step-verify`, `run`, `runs` | [finish big projects](docs/guide/finish-big-projects.md), [runner](docs/guide/runner.md) |
 | Proposals and guard | `proposals`, `proposal`, `approve`, `reject`, `guard` | [ledger and gates](docs/guide/ledger-and-gates.md) |
 | Outside tools | `import` (off unless `config.yaml` has a `connectors` key) | [import](docs/guide/import.md), [connect your tools](docs/guide/connect-your-tools.md) |
@@ -228,6 +228,7 @@ Everything marked built below is merged on `main` and covered by tests in CI. Mo
 | `brain import`, read-in connectors for the code host and project tool | [SPEC-0023](docs/specs/connectors.md) | Built, off by default |
 | Fact lineage: `sources`, `depends_on`, G7, `trace` | [SPEC-0024](docs/specs/fact-lineage.md) | Built, spec draft |
 | Fast find and to-do: `find`, `todo`, ranked search, Day / Week / Month on Today | [SPEC-0025](docs/specs/find-and-todo.md) | Built, spec draft |
+| Milestones, workspace charts, `goal-plan`, `status-page` | [SPEC-0026](docs/specs/visuals-and-milestones.md) | Built, spec draft |
 | The ledger site, a generated read-only website | [SPEC-0005](docs/specs/ledger-site.md) | Spec draft, not built |
 | The Notion mirror | [SPEC-0006](docs/specs/notion-mirror.md) | Spec draft, not built |
 | Instances and upgrades | [SPEC-0007](docs/specs/instances-and-upgrades.md) | Spec draft, not built |
@@ -256,7 +257,7 @@ One Markdown file per record, at `ledger/<folder>/<ID>.md`. YAML front matter be
 | Type | Prefix | Folder | What it is | Status values |
 |---|---|---|---|---|
 | goal | GOAL | goals | An outcome with a metric and a date | active, done, stopped |
-| work_item | WI | work | Any piece of work: project, task, ticket or inquiry | triage, proposed, ready, active, blocked, done, stopped |
+| work_item | WI | work | Any piece of work: project, task, ticket, inquiry, routine or milestone (a dated checkpoint toward a goal, with a done test) | triage, proposed, ready, active, blocked, done, stopped |
 | spec | SPEC | specs | What a piece of work is for and how done is tested | draft, approved, superseded |
 | decision | DEC | decisions | A choice and why it was made | proposed, accepted, superseded |
 | fact | FACT | facts | Something true about the company, with a source and an evidence grade | current, retired |
