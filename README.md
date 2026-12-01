@@ -115,7 +115,7 @@ Metrics for ledger on 2026-11-24
 
 | Page | What it is for |
 |---|---|
-| **Today** | Your agenda: what you planned for today, what carried over, what is due or late, routines due this week, and a capacity bar (planned minutes against your day). One box captures anything to triage. |
+| **Today** | Your agenda: what you planned for today, what carried over, what is due or late, routines due this week, and a capacity bar (planned minutes against your day). A Day / Week / Month switch widens it to a to-do list for the week or month (due work, stalled work, reviews, facts running out), and Copy Markdown copies it as checkboxes. One box captures anything to triage. |
 | **Digest** | The daily digest: proposals waiting, check problems, late and stalled work, surfaces out of sync and date warnings. |
 | **Triage** | Everything new lands here. Accept it (owner, next step, due, optionally a day), decline it with a reason, merge a duplicate, or snooze it. Modeled on [Linear's triage](https://linear.app/docs/triage). |
 | **Proposals** | What agents proposed, with the diff each one would make. A person approves or rejects; the gates run first. |
@@ -129,7 +129,7 @@ The **New** button (or the `n` key) creates any record from a form. Every record
 
 Planning a task asks for an estimate and an optional "when and where" ("right after standup"). That is deliberate: stating when and where you will do something had a medium-to-large effect on follow-through (d = 0.65) across 94 studies ([Gollwitzer and Sheeran, 2006](https://www.socmot.uni-konstanz.de/publications/implementation-intentions-and-goal-achievement-meta-analysis-effects-and-processes)).
 
-Accessibility is part of the spec (REQ-154): landmarks and a skip link, every action usable from the keyboard (`c` captures, `n` creates, `/` or Cmd+K searches), status shown with words and not color alone, light and dark themes, reduced motion respected.
+Accessibility is part of the spec (REQ-154): landmarks and a skip link, every action usable from the keyboard (`c` captures, `n` creates, `/` or Cmd+K searches; results are ranked by where they match, show a snippet and forgive small typos), status shown with words and not color alone, light and dark themes, reduced motion respected.
 
 The same loop works without a browser:
 
@@ -172,9 +172,9 @@ Run `brain --help`, or `brain <command> --help`, for every option. Every command
 
 | Area | Commands | Guide |
 |---|---|---|
-| Set up and records | `init`, `new`, `list` | [quick start](docs/guide/quickstart.md) |
+| Set up and records | `init`, `new`, `list`, `find` | [quick start](docs/guide/quickstart.md) |
 | Work and gates | `next`, `close`, `stop`, `check`, `handoff` | [ledger and gates](docs/guide/ledger-and-gates.md) |
-| The daily loop | `capture`, `triage`, `plan`, `today`, `routine-done`, `app` | [workspace](docs/guide/workspace.md) |
+| The daily loop | `capture`, `triage`, `plan`, `today`, `todo`, `routine-done`, `app` | [workspace](docs/guide/workspace.md) |
 | Facts and copies | `change`, `verify`, `impact`, `trace`, `render`, `scan` | [render and scan](docs/guide/render-and-scan.md) |
 | Measure and review | `timeline`, `metrics`, `repeats`, `digest`, `review`, `retro` | [memory and history](docs/guide/memory-and-history.md), [retro](docs/guide/retro.md) |
 | Agents | `context`, `step`, `brief`, `project`, `step-report`, `step-verify`, `run`, `runs` | [finish big projects](docs/guide/finish-big-projects.md), [runner](docs/guide/runner.md) |
@@ -227,6 +227,7 @@ Everything marked built below is merged on `main` and covered by tests in CI. Mo
 | `brain run` and `brain runs`, the local step runner | [SPEC-0022](docs/specs/runner.md) | Built, off by default |
 | `brain import`, read-in connectors for the code host and project tool | [SPEC-0023](docs/specs/connectors.md) | Built, off by default |
 | Fact lineage: `sources`, `depends_on`, G7, `trace` | [SPEC-0024](docs/specs/fact-lineage.md) | Built, spec draft |
+| Fast find and to-do: `find`, `todo`, ranked search, Day / Week / Month on Today | [SPEC-0025](docs/specs/find-and-todo.md) | Built, spec draft |
 | The ledger site, a generated read-only website | [SPEC-0005](docs/specs/ledger-site.md) | Spec draft, not built |
 | The Notion mirror | [SPEC-0006](docs/specs/notion-mirror.md) | Spec draft, not built |
 | Instances and upgrades | [SPEC-0007](docs/specs/instances-and-upgrades.md) | Spec draft, not built |
