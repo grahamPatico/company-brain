@@ -677,3 +677,158 @@ a.btn {
   width: 100%;
   font: 12px var(--mono);
 }
+
+/* Charts (SPEC-0026): plain SVG from charts.js. States carry words and shapes, not color alone. */
+.chart {
+  margin: 0;
+}
+.chart-scroll {
+  overflow-x: auto;
+  max-width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 4px;
+}
+.chart-svg {
+  display: block;
+  max-width: none;
+}
+.chart-svg text {
+  fill: var(--fg);
+  font: 12px var(--font);
+}
+.chart-svg .chart-small,
+.chart-svg .chart-axis {
+  fill: var(--muted);
+  font-size: 11px;
+}
+.chart-svg .chart-label {
+  font-weight: 600;
+}
+.chart-link:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.chart-link:focus-visible .chart-box,
+.chart-link:hover .chart-box {
+  stroke: var(--focus);
+  stroke-width: 2.5;
+}
+.chart-today {
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+.chart-svg .chart-today-label {
+  fill: var(--accent);
+  font-weight: 600;
+}
+.chart-goal {
+  fill: var(--accent-soft);
+  stroke: var(--accent);
+}
+.chart-goal-late {
+  fill: var(--bad-bg);
+  stroke: var(--bad);
+  stroke-dasharray: 4 3;
+}
+.chart-review {
+  stroke: var(--fg);
+  stroke-width: 2;
+}
+.chart-diamond {
+  stroke: var(--fg);
+  stroke-width: 1.5;
+  fill: var(--bg);
+}
+.chart-ms-done .chart-diamond {
+  fill: var(--good);
+}
+.chart-ms-late .chart-diamond {
+  fill: var(--bad);
+}
+.chart-ms-open .chart-diamond {
+  fill: var(--accent);
+}
+.chart-ms-proposed .chart-diamond,
+.chart-ms-stopped .chart-diamond {
+  stroke-dasharray: 3 2;
+}
+.chart-track {
+  fill: var(--hover);
+}
+.chart-step-done,
+.chart-bucket-fresh {
+  fill: var(--good);
+}
+.chart-step-waiting,
+.chart-bucket-due_soon {
+  fill: var(--accent);
+}
+.chart-step-open {
+  fill: var(--muted);
+}
+.chart-step-blocked,
+.chart-bucket-out_of_sync {
+  fill: var(--bad);
+}
+.chart-step-stopped {
+  fill: var(--line);
+}
+.chart-bucket-stale {
+  fill: var(--warn);
+}
+.chart-svg .chart-clock-overdue {
+  fill: var(--bad);
+}
+.chart-svg .chart-clock-due_soon {
+  fill: var(--warn);
+}
+.chart-box {
+  fill: var(--bg);
+  stroke: var(--line);
+  stroke-width: 1.5;
+}
+.chart-self {
+  stroke: var(--fg);
+  stroke-width: 3;
+}
+.chart-step-box-done .chart-box,
+.chart-bucket-tile-fresh .chart-box,
+.chart-badge-ok .chart-box {
+  fill: var(--good-bg);
+  stroke: var(--good);
+}
+.chart-step-box-blocked .chart-box,
+.chart-bucket-tile-out_of_sync .chart-box,
+.chart-badge-g6 .chart-box,
+.chart-badge-g7 .chart-box {
+  fill: var(--bad-bg);
+  stroke: var(--bad);
+  stroke-dasharray: 5 3;
+}
+.chart-bucket-tile-stale .chart-box,
+.chart-bucket-tile-due_soon .chart-box,
+.chart-badge-stale .chart-box,
+.chart-step-box-waiting .chart-box {
+  fill: var(--warn-bg);
+  stroke: var(--warn);
+}
+.chart-badge-missing .chart-box,
+.chart-badge-retired .chart-box {
+  stroke-dasharray: 2 2;
+}
+.chart-edge {
+  stroke: var(--muted);
+  stroke-width: 1.5;
+}
+.chart-arrow {
+  fill: var(--muted);
+}
+.chart-svg .chart-more {
+  fill: var(--accent);
+}
+.chart-table summary {
+  cursor: pointer;
+  margin: 6px 0;
+  color: var(--accent);
+}

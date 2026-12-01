@@ -1070,10 +1070,29 @@ function viewRoutines() {
   ];
 }
 
-function viewGoals() {
+// ---------- charts (SPEC-0026): drawn by charts.js from read-only routes ----------
+
+async function fetchVisuals() {
+  const res = await fetch('/api/visuals');
+  return res.ok ? res.json() : null;
+}
+
+function chartBlock(title, draw) {
+  if (!window.BrainCharts) return null;
+  return h(
+    'section',
+    { class: 'section chart-block' },
+    h('h2', {}, title),
+    draw(window.BrainCharts),
+  );
+}
+
+async function viewGoals() {
   const goals = state.records.filter((r) => r.type === 'goal');
+  const visuals = await fetchVisuals();
   return [
     h('header', { class: 'section' }, h('h1', {}, 'Goals')),
+    visuals ? chartBlock('Timeline', (c) => c.goalTimeline(visuals.timeline)) : null,
     goals.length
       ? h(
           'div',
@@ -1138,8 +1157,9 @@ function recordTable(records, cols) {
   );
 }
 
-function viewPlans() {
+async function viewPlans() {
   const specs = state.records.filter((r) => r.type === 'spec');
+  const visuals = await fetchVisuals();
   return [
     h(
       'header',
@@ -1151,6 +1171,7 @@ function viewPlans() {
         'Each plan (spec) says what a piece of work is for and how we will know it is done. Nothing gets built before its plan is approved by someone other than its owner.',
       ),
     ),
+    visuals ? chartBlock('Projects', (c) => c.projectBars(visuals.projects)) : null,
     recordTable(specs, [
       ['Plan', (r) => link(r.id, r.title)],
       ['State', (r) => statusTag(r.status)],
@@ -1160,8 +1181,9 @@ function viewPlans() {
   ];
 }
 
-function viewKnowledge() {
+async function viewKnowledge() {
   const facts = state.records.filter((r) => r.type === 'fact');
+  const visuals = await fetchVisuals();
   const surfaces = state.records.filter((r) => r.type === 'surface' && r.status === 'active');
   const decisions = state.records.filter((r) => r.type === 'decision');
   const misses = state.records.filter((r) => r.type === 'miss');
@@ -1176,6 +1198,7 @@ function viewKnowledge() {
         'What we know, what we decided and what we learned. Each fact lists the pages that repeat it, so a change reaches all of them.',
       ),
     ),
+    visuals ? chartBlock('Freshness', (c) => c.freshnessMap(visuals.freshness)) : null,
     section(
       'Facts',
       facts.length,
@@ -1455,6 +1478,22 @@ const PROP_ORDER = [
   ['updated', 'Updated'],
 ];
 
+/** The step strip of a project, or the dependency graph of a fact (SPEC-0026); else null. */
+async function recordChart(rec) {
+  if (rec.type === 'work_item' && rec.data.kind === 'project') {
+    const visuals = await fetchVisuals();
+    const project = visuals && visuals.projects.find((p) => p.id === rec.id);
+    return project ? chartBlock('Steps', (c) => c.stepStrip(project)) : null;
+  }
+  if (rec.type === 'fact') {
+    const res = await fetch(`/api/graph/${encodeURIComponent(rec.id)}`);
+    if (!res.ok) return null;
+    const graph = await res.json();
+    return chartBlock('Depends on and feeds', (c) => c.dependencyGraph(graph));
+  }
+  return null;
+}
+
 async function viewRecord(id) {
   const res = await fetch(`/api/record/${encodeURIComponent(id)}`);
   if (!res.ok) return [h('h1', {}, 'Not found'), h('p', {}, `${id} is not in this ledger.`)];
@@ -1493,6 +1532,7 @@ async function viewRecord(id) {
   const item = byId(id);
   const issues = state.issues.filter((i) => i.id === id);
   const warnings = (state.warnings || []).filter((i) => i.id === id);
+  const chart = await recordChart(rec);
   return [
     h(
       'p',
@@ -1520,6 +1560,7 @@ async function viewRecord(id) {
     rec.type === 'work_item' && item ? workActions(item) : null,
     editTools(rec),
     h('dl', { class: 'props' }, props),
+    chart,
     h(
       'div',
       { class: 'body' },
