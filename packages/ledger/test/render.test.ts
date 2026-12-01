@@ -1,6 +1,16 @@
 // Tests for SPEC-0020 records, templates, output files and renderSurface (REQ-329 to REQ-343,
 // REQ-348, REQ-357, REQ-358). Every test works in its own temporary folder outside the repo.
-import { chmod, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  open,
+  readFile,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -36,6 +46,16 @@ import {
   type Surface,
   type LedgerRecord,
 } from '../src/index.js';
+
+/** The bytes and modified time of one file, read through one handle so both describe the same file. */
+async function snapshot(path: string): Promise<{ bytes: Buffer; mtimeMs: number }> {
+  const handle = await open(path, 'r');
+  try {
+    return { bytes: await handle.readFile(), mtimeMs: (await handle.stat()).mtimeMs };
+  } finally {
+    await handle.close();
+  }
+}
 
 const TODAY = '2026-11-30';
 
@@ -528,13 +548,13 @@ describe('output files (SPEC-0020)', () => {
     const first = await renderSurface(root, 'SURF-0001', opts);
     expect(first.state).toBe('written');
     const path = join(base, 'docs/SURF-0001.md');
-    const bytes = await readFile(path);
+    const { bytes, mtimeMs: before } = await snapshot(path);
     const record = await read('surfaces/SURF-0001.md');
-    const before = (await stat(path)).mtimeMs;
     const second = await renderSurface(root, 'SURF-0001', { today: '2026-12-05' });
     expect(second.state).toBe('unchanged');
-    expect(await readFile(path)).toEqual(bytes);
-    expect((await stat(path)).mtimeMs).toBe(before);
+    const after = await snapshot(path);
+    expect(after.bytes).toEqual(bytes);
+    expect(after.mtimeMs).toBe(before);
     expect(await read('surfaces/SURF-0001.md')).toBe(record);
     expect(bytes.toString()).not.toContain(TODAY);
   });

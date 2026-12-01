@@ -83,7 +83,9 @@ async function ledgerFolder(cwd: string, ledger: string): Promise<string> {
     const prefix = (await git(cwd, ['rev-parse', '--show-prefix'])).trim();
     inside = posix.normalize(`${prefix}${ledger.split(sep).join('/')}`);
   }
-  const folder = inside.replace(/\/+$/, '').replace(/^\.$/, '');
+  let folder = inside;
+  while (folder.endsWith('/')) folder = folder.slice(0, -1);
+  if (folder === '.') folder = '';
   if (folder === '..' || folder.startsWith('../')) {
     throw new GuardUsageError(`the ledger folder ${ledger} is outside the git repository`);
   }

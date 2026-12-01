@@ -3,7 +3,8 @@
  * the cost line, run names, cost per closed step and the verify brief. It starts no process and
  * reads no environment variable: git, the child process and signals live in the CLI.
  */
-import { appendFile, lstat, readFile } from 'node:fs/promises';
+import { constants as fsConstants } from 'node:fs';
+import { open, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { BRIEF_MAX_CHARS, fence } from './brief.js';
@@ -249,22 +250,37 @@ export async function appendRun(root: string, line: RunLine): Promise<string> {
   const checked = parseLine(kept);
   if (checked === undefined) throw new GateError(`refused to append a malformed run line`);
   const path = join(root, RUNS_FILE);
+  const symlinkRefusal = () =>
+    new GateError(`${RUNS_FILE} must be a real file in the ledger, not a symbolic link`);
+  // One handle for the check, the read and the append, so the file cannot be swapped between them.
+  // O_NOFOLLOW refuses a symbolic link where the platform has it; the handle's own stat covers
+  // the rest.
+  let handle;
   try {
-    if ((await lstat(path)).isSymbolicLink()) {
-      throw new GateError(`${RUNS_FILE} must be a real file in the ledger, not a symbolic link`);
-    }
+    handle = await open(
+      path,
+      fsConstants.O_RDWR |
+        fsConstants.O_APPEND |
+        fsConstants.O_CREAT |
+        ('O_NOFOLLOW' in fsConstants ? fsConstants.O_NOFOLLOW : 0),
+    );
   } catch (error) {
-    if (error instanceof GateError) throw error;
-    // No file yet: the append creates it.
+    if ((error as NodeJS.ErrnoException).code === 'ELOOP') throw symlinkRefusal();
+    throw error;
   }
-  let prefix = '';
   try {
-    const existing = await readFile(path, 'utf8');
-    if (existing.length > 0 && !existing.endsWith('\n')) prefix = '\n';
-  } catch {
-    prefix = '';
+    const info = await handle.stat();
+    if (!info.isFile()) throw symlinkRefusal();
+    let prefix = '';
+    if (info.size > 0) {
+      const last = Buffer.alloc(1);
+      await handle.read(last, 0, 1, info.size - 1);
+      if (last.toString('utf8') !== '\n') prefix = '\n';
+    }
+    await handle.appendFile(`${prefix}${JSON.stringify(kept)}\n`, { encoding: 'utf8' });
+  } finally {
+    await handle.close();
   }
-  await appendFile(path, `${prefix}${JSON.stringify(kept)}\n`, { encoding: 'utf8', flag: 'a' });
   return RUNS_FILE;
 }
 
