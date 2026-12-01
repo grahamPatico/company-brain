@@ -12,6 +12,7 @@ import {
   BRIEF_URI_TEMPLATE,
   CONTEXT_URI,
   createServer,
+  DIGEST_URI,
   LIMITS,
   PROJECT_URI_TEMPLATE,
   resolveLedgerRoot,
@@ -91,7 +92,8 @@ describe('mcp server', () => {
 
   it('REQ-148 exposes the context brief as a resource, with no new tool', async () => {
     const { resources } = await client.listResources();
-    expect(resources.map((r) => r.uri)).toEqual([CONTEXT_URI]);
+    // SPEC-0017 (REQ-283) added the read-only digest beside it.
+    expect(resources.map((r) => r.uri)).toEqual([CONTEXT_URI, DIGEST_URI]);
     const { contents } = await client.readResource({ uri: CONTEXT_URI });
     expect(contents[0]).toMatchObject({ mimeType: 'text/markdown' });
     expect(JSON.stringify(contents[0])).toContain('# Where things stand (2026-11-30)');

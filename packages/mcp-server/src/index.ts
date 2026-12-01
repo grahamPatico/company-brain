@@ -2,6 +2,7 @@ export { resolveLedgerRoot } from './args.js';
 export {
   BRIEF_URI_TEMPLATE,
   CONTEXT_URI,
+  DIGEST_URI,
   createServer,
   LIMITS,
   PROJECT_URI_TEMPLATE,

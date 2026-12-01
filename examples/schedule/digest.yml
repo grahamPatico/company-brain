@@ -1,0 +1,55 @@
+# A sample scheduled digest (SPEC-0017, REQ-285). It is inactive where it sits: the code host
+# only runs workflows under .github/workflows. Copy it there to use it.
+#
+# It only reads: it builds the CLI, runs "brain digest" on ./ledger and keeps the output as a
+# run artifact. It commits nothing, posts nothing and uses no stored credentials.
+name: Daily digest (sample)
+
+on:
+  schedule:
+    # 07:00 UTC, Monday to Friday.
+    - cron: '0 7 * * 1-5'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  digest:
+    name: Daily digest
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Build
+        run: pnpm build
+
+      - name: Run brain digest
+        run: node packages/cli/dist/bin.js digest --ledger ledger > digest.txt
+
+      - name: Print the digest
+        run: cat digest.txt
+
+      - name: Keep the digest as a run artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: digest
+          path: digest.txt
+          if-no-files-found: error
+          retention-days: 14

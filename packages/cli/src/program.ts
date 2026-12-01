@@ -63,6 +63,9 @@ import {
   rejectProposed,
   type ProposalDiff,
   type ProposalEntry,
+  buildDigest,
+  formatDigest,
+  prepareReview,
 } from '@company-brain/ledger';
 import { Command, CommanderError, Option } from 'commander';
 import { parse as parseYaml } from 'yaml';
@@ -1139,6 +1142,103 @@ export function createProgram(context: RunContext = {}): Command {
       const result = await rejectProposal(root, file, who, opts.reason, options);
       println(`Rejected: no record changed. Archived the proposal at ${result.archived}.`);
     });
+
+  // SPEC-0017 (draft): the daily digest only reads and always exits 0 (REQ-272 to REQ-274).
+  program
+    .command('digest')
+    .description(
+      'print the daily digest: proposals waiting, check problems, late, stalled, out of sync, date warnings, WIP, closed and the weekly review; writes nothing and exits 0 whatever it finds',
+    )
+    .option('--person <handle>', "only this person's records (proposals stay unfiltered)")
+    .option('--json', 'print JSON')
+    .action(async (opts: { person?: string; json?: boolean }) => {
+      const { root, options } = globals();
+      const ledger = await loadLedger(root);
+      if (!ledger.config) {
+        throw new GateError(`cannot load the ledger at ${label()}: it has no valid config.yaml`);
+      }
+      if (
+        opts.person !== undefined &&
+        !ledger.config.owners.some((o) => o.handle === opts.person)
+      ) {
+        throw new UsageError(`${opts.person} is not an owner in config.yaml`);
+      }
+      const today = options.today ?? todayIso();
+      const digest = buildDigest(
+        ledger,
+        await listProposals(ledger, today),
+        today,
+        opts.person !== undefined ? { person: opts.person } : {},
+      );
+      if (opts.json) println(JSON.stringify(digest, null, 2));
+      else out(formatDigest(digest, label()));
+    });
+
+  // SPEC-0017 (draft): prepares one review record (status prepared) and at most one metrics line
+  // a week. A person holds the review; this command never writes held (REQ-277 to REQ-282).
+  program
+    .command('review')
+    .description(
+      "prepare this week's review page: writes one review record with status prepared and at most one metrics line a week; a person holds the review",
+    )
+    .option('--as <handle>', 'the review owner (default: BRAIN_AS or the first owner)')
+    .option('--successor <handle>', 'who runs the review when the owner cannot')
+    .option('--since <date>', 'start of the window (default: six days before today)')
+    .option('--force', 'write a second review in a week that already has one')
+    .option('--json', 'print JSON')
+    .action(
+      async (opts: {
+        as?: string;
+        successor?: string;
+        since?: string;
+        force?: boolean;
+        json?: boolean;
+      }) => {
+        const { root, options } = globals();
+        const ledger = await loadLedger(root);
+        const owner = person(ledger, opts.as);
+        const today = options.today ?? todayIso();
+        const since = dateArg(opts.since, '--since');
+        if (since !== undefined && since > today) {
+          throw new UsageError(`--since must be on or before ${today}, got "${since}"`);
+        }
+        const result = await prepareReview(
+          root,
+          {
+            owner,
+            ...(opts.successor !== undefined ? { successor: opts.successor } : {}),
+            ...(since !== undefined ? { since } : {}),
+            ...(opts.force ? { force: true } : {}),
+          },
+          options,
+        );
+        if (opts.json) {
+          println(
+            JSON.stringify(
+              {
+                id: result.id,
+                file: result.file,
+                week: result.week,
+                metrics: result.metrics,
+                ...(result.metricsDate !== undefined ? { metricsDate: result.metricsDate } : {}),
+              },
+              null,
+              2,
+            ),
+          );
+          return;
+        }
+        println(
+          `Prepared ${result.id} (${result.file}) for the week of ${result.week}: status prepared`,
+        );
+        println(
+          result.metrics === 'appended'
+            ? `Appended a snapshot to ${label()}/metrics.jsonl`
+            : `Skipped metrics: ${label()}/metrics.jsonl already has a snapshot dated ${result.metricsDate ?? '?'} in this week`,
+        );
+        println('A person holds the review, then sets it to held and fills in attendees.');
+      },
+    );
 
   program
     .command('app')

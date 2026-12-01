@@ -7,7 +7,7 @@
 - Depends on: phase 1 (REQ-005 risk classes, REQ-030 the three MCP tools, REQ-033 no approve tool, the review record), SPEC-0004 (`brain metrics`, `metrics.jsonl`, gate G6), SPEC-0010 (the workspace and the context brief), SPEC-0011 (Step reports and Verifications), SPEC-0015 (the proposal inbox, draft), SPEC-0016 (`checkWarnings`, draft)
 - Design source: the outside review of 2026-11-30, [docs/reviews/2026-11-30-neon.md](../reviews/2026-11-30-neon.md) (section 3, improvement 3), recorded as WI-0025 by SPEC-0014 (REQ-220); the design outline, [docs/design/outline.md](../design/outline.md) (section 2 row 6, section 7 "Operating rhythm", the Stall Detector in section 3)
 
-Nothing in this spec is built. The owner reviews it and answers the open questions below before any code.
+At the owner's request the code was built on this spec on 2026-11-30 while it is still a draft. Building it does not approve it: the owner still reviews the spec and answers the open questions below.
 
 ## In order to
 

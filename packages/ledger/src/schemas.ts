@@ -36,7 +36,8 @@ export const WORK_ITEM_STATUSES = [
 export const SPEC_STATUSES = ['draft', 'approved', 'superseded'] as const;
 export const DECISION_STATUSES = ['proposed', 'accepted', 'superseded'] as const;
 export const FACT_STATUSES = ['current', 'retired'] as const;
-export const REVIEW_STATUSES = ['held'] as const;
+/** `prepared` is written by `brain review` and is live; a person sets `held` (SPEC-0017, REQ-275). */
+export const REVIEW_STATUSES = ['held', 'prepared'] as const;
 export const MISS_STATUSES = ['open', 'closed'] as const;
 export const SURFACE_STATUSES = ['active', 'retired'] as const;
 
@@ -264,6 +265,8 @@ export const reviewSchema = z.strictObject({
   status: z.enum(REVIEW_STATUSES),
   date: isoDate,
   attendees: z.array(handle),
+  /** The person who runs the review when the owner cannot (SPEC-0017, REQ-275). */
+  successor: handle.optional(),
   closed: z.array(anyId),
 });
 
@@ -419,6 +422,7 @@ export const FIELD_ORDER: readonly string[] = [
   'grade',
   'subject',
   'attendees',
+  'successor',
   'closed',
   'what_happened',
   'rule_change',

@@ -1,6 +1,10 @@
 import { createRequire } from 'node:module';
+import { basename, resolve } from 'node:path';
 import {
+  buildDigest,
   contextBrief,
+  formatDigest,
+  listProposals,
   findRecord,
   formatProgress,
   GateError,
@@ -31,6 +35,12 @@ export const TOOL_NAMES = ['ledger_get', 'ledger_query', 'ledger_propose'] as co
 
 /** The resource that briefs a new agent session on where things stand (REQ-148). */
 export const CONTEXT_URI = 'ledger://context';
+
+/**
+ * The daily digest, read only (SPEC-0017, REQ-283): the same text as `brain digest` with no
+ * person filter. Nothing over MCP writes a review or a metrics line.
+ */
+export const DIGEST_URI = 'ledger://digest';
 
 /** Resource templates for one work item's brief and one project's progress (REQ-170). */
 export const BRIEF_URI_TEMPLATE = 'ledger://brief/{id}';
@@ -256,6 +266,32 @@ export function createServer(options: ServerOptions): McpServer {
         },
       ],
     }),
+  );
+
+  server.registerResource(
+    'digest',
+    DIGEST_URI,
+    {
+      title: 'The daily digest',
+      description:
+        'The daily digest as plain text: proposals waiting, check problems, late, stalled, surfaces out of sync, date warnings, work in progress against the cap, closed and the weekly review line. Same text as "brain digest". Read only.',
+      mimeType: 'text/plain',
+    },
+    async (uri) => {
+      const ledger = await loadLedger(options.ledgerRoot);
+      const today = options.today ?? todayIso();
+      const digest = buildDigest(ledger, await listProposals(ledger, today), today);
+      return {
+        contents: [
+          {
+            uri: uri.href,
+            mimeType: 'text/plain',
+            // The folder name, not the absolute path, so local paths never reach the agent.
+            text: formatDigest(digest, basename(resolve(options.ledgerRoot))),
+          },
+        ],
+      };
+    },
   );
 
   // REQ-170: the same text as `brain brief <id>` and `brain project <id>`. Resources, not tools,
