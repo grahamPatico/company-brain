@@ -124,7 +124,8 @@ describe('brain init and check', () => {
   it('REQ-026 prints JSON issues', async () => {
     await seed();
     const result = await brain('check', '--json');
-    expect(JSON.parse(result.stdout)).toEqual({ ok: true, records: 4, issues: [] });
+    // REQ-263 adds the warnings list beside issues.
+    expect(JSON.parse(result.stdout)).toEqual({ ok: true, records: 4, issues: [], warnings: [] });
   });
 
   it('REQ-026 uses --ledger to point at another folder', async () => {
@@ -293,9 +294,10 @@ describe('more commands', () => {
 });
 
 describe('this repository', () => {
-  it('REQ-040 its own ledger passes brain check', async () => {
+  it('REQ-040 REQ-266 its own ledger passes brain check (date warnings allowed)', async () => {
     const result = await brain('--ledger', join(repoRoot, 'ledger'), 'check');
-    expect(result.stderr).toBe('');
+    const lines = result.stderr.split('\n').filter(Boolean);
+    expect(lines.every((l) => l.startsWith('warning: '))).toBe(true);
     expect(result.code).toBe(EXIT.ok);
   });
 

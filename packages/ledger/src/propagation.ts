@@ -10,7 +10,13 @@ import {
   type StaleCite,
 } from './gates.js';
 import { repeatReport } from './learning.js';
-import { GateError, todayIso, type OperationOptions, type WriteResult } from './operations.js';
+import {
+  GateError,
+  oneLine,
+  todayIso,
+  type OperationOptions,
+  type WriteResult,
+} from './operations.js';
 import {
   RECORD_TYPES,
   validateRecordData,
@@ -176,10 +182,47 @@ export async function verifySurface(
       return f ? `${c} (${f.data.title}, updated ${f.data.updated})` : c;
     })
     .join('; ');
-  const section = `## Verified ${today}\n\nMatches ${cited}.${note.trim() ? `\nNote: ${note.trim()}` : ''}`;
+  const section = `## Verified ${today}\n\nMatches ${cited}.${oneLine(note) ? `\nNote: ${oneLine(note)}` : ''}`;
   const data = { ...record.data, verified: today, updated: today };
   const file = await save(root, data, appendSection(record.body, section));
   return { id, file, path: join(root, file), data };
+}
+
+/**
+ * Record that a person confirmed a current fact still holds today (SPEC-0016, REQ-256). Sets
+ * `verified` and leaves `updated` as it was, so no surface citing the fact goes out of sync (G6).
+ */
+export async function verifyFact(
+  root: string,
+  id: string,
+  note = '',
+  options: OperationOptions = {},
+): Promise<WriteResult> {
+  const today = options.today ?? todayIso();
+  const ledger = await loadLedger(root);
+  const record = ledger.records.find((r) => r.id === id);
+  if (record?.data.type !== 'fact') {
+    throw new GateError(record ? `${id} is a ${record.type}, not a fact` : `${id} not found`);
+  }
+  const fact = record as LedgerRecord<Fact>;
+  if (fact.data.status !== 'current')
+    throw new GateError(`${id} is retired; only a current fact can be verified`);
+  const section = `## Verified ${today}\n\nStill holds: ${fact.data.title}${oneLine(note) ? `\nNote: ${oneLine(note)}` : ''}`;
+  const data: Fact = { ...fact.data, verified: today };
+  const file = await save(root, data, appendSection(fact.body, section));
+  return { id, file, path: join(root, file), data };
+}
+
+/** `brain verify`: a fact id confirms the fact, a surface id verifies the surface. */
+export async function verifyRecord(
+  root: string,
+  id: string,
+  note = '',
+  options: OperationOptions = {},
+): Promise<WriteResult> {
+  return id.startsWith('FACT-')
+    ? verifyFact(root, id, note, options)
+    : verifySurface(root, id, note, options);
 }
 
 export interface TimelineEvent {

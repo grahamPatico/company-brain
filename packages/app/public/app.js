@@ -402,6 +402,53 @@ function greeting() {
   return hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
 }
 
+// Date warnings (SPEC-0016, REQ-265): the person's own, with a count of everyone else's.
+// Record text goes in as text nodes through h(), never as HTML.
+function needsALook() {
+  const warnings = state.warnings || [];
+  if (!warnings.length) return null;
+  const mine = warnings.filter((w) => {
+    const rec = w.id ? byId(w.id) : null;
+    return rec && rec.person === person;
+  });
+  const others = warnings.length - mine.length;
+  return section(
+    'Needs a look',
+    mine.length,
+    mine.length
+      ? h(
+          'ul',
+          { class: 'rows' },
+          mine.map((w) =>
+            h(
+              'li',
+              { class: 'row-item' },
+              h(
+                'div',
+                { class: 'row-main' },
+                h(
+                  'div',
+                  {},
+                  tag('Warning', 'warn'),
+                  ' ',
+                  link(w.id, `${w.id} ${byId(w.id).title}`),
+                ),
+                h('div', { class: 'small' }, w.text),
+              ),
+            ),
+          ),
+        )
+      : h('p', { class: 'empty' }, 'Nothing of yours needs a look.'),
+    others
+      ? h(
+          'p',
+          { class: 'small muted' },
+          `${others} warning${others === 1 ? '' : 's'} on other people's records.`,
+        )
+      : null,
+  );
+}
+
 function viewToday() {
   const a = state.agenda;
   const pct = Math.min(100, Math.round((a.plannedMinutes / a.dayMinutes) * 100));
@@ -452,6 +499,8 @@ function viewToday() {
       ),
     );
   }
+  const look = needsALook();
+  if (look) blocks.push(look);
   blocks.push(
     section(
       'Today',
@@ -1233,6 +1282,10 @@ const PROP_ORDER = [
   ['done_test', 'Done when'],
   ['source', 'Source'],
   ['grade', 'Evidence'],
+  ['subject', 'Subject'],
+  ['fresh_days', 'Fresh for (days)'],
+  ['approved_on', 'Approved on'],
+  ['scope_decision', 'Scope decision'],
   ['location', 'Location'],
   ['cites', 'Cites'],
   ['verified', 'Last checked'],
@@ -1250,7 +1303,17 @@ async function viewRecord(id) {
     if (key === 'owner' || key === 'checker') return whoName(v);
     if (key === 'every') return EVERY_LABEL[v];
     if (key === 'estimate_minutes') return minutes(v);
-    if (['due', 'planned_for', 'target_date', 'verified', 'created', 'updated'].includes(key))
+    if (
+      [
+        'due',
+        'planned_for',
+        'target_date',
+        'verified',
+        'approved_on',
+        'created',
+        'updated',
+      ].includes(key)
+    )
       return niceDate(v);
     if (Array.isArray(v))
       return h(
@@ -1267,6 +1330,7 @@ async function viewRecord(id) {
   ]);
   const item = byId(id);
   const issues = state.issues.filter((i) => i.id === id);
+  const warnings = (state.warnings || []).filter((i) => i.id === id);
   return [
     h(
       'p',
@@ -1281,6 +1345,13 @@ async function viewRecord(id) {
           'div',
           { class: 'notice bad' },
           issues.map((i) => h('div', { class: 'small' }, i.text)),
+        )
+      : null,
+    warnings.length
+      ? h(
+          'div',
+          { class: 'notice' },
+          warnings.map((i) => h('div', { class: 'small' }, h('strong', {}, 'Warning: '), i.text)),
         )
       : null,
     rec.type === 'work_item' && item ? workActions(item) : null,

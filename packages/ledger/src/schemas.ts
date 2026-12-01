@@ -165,6 +165,8 @@ export const workItemSchema = z
     done_test: nonEmpty.optional(),
     /** The order of a step under its parent project; steps that share a number run together. */
     step: z.number().int().positive().optional(),
+    /** The accepted decision that let this step join its project after the spec was approved (SPEC-0016). */
+    scope_decision: idOf('DEC').optional(),
   })
   .superRefine((item, ctx) => {
     if (item.kind === 'routine' && item.every === undefined) {
@@ -195,15 +197,37 @@ export const workItemSchema = z
     }
   });
 
-export const specSchema = z.strictObject({
-  id: idOf('SPEC'),
-  type: z.literal('spec'),
-  ...common,
-  status: z.enum(SPEC_STATUSES),
-  work_item: idOf('WI'),
-  in_order_to: nonEmpty,
-  done_test: nonEmpty,
-});
+export const specSchema = z
+  .strictObject({
+    id: idOf('SPEC'),
+    type: z.literal('spec'),
+    ...common,
+    status: z.enum(SPEC_STATUSES),
+    work_item: idOf('WI'),
+    /** The day a person approved the spec; written by that person, never by an agent (SPEC-0016). */
+    approved_on: isoDate.optional(),
+    in_order_to: nonEmpty,
+    done_test: nonEmpty,
+  })
+  .superRefine((spec, ctx) => {
+    if (spec.approved_on !== undefined && spec.status === 'draft') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['approved_on'],
+        message: 'is only for a spec that is approved or superseded, not a draft',
+      });
+    }
+  });
+
+/** What a fact states, which sets its default freshness limit (SPEC-0016). */
+export const FACT_SUBJECTS = ['price', 'lead_time', 'product_spec', 'other'] as const;
+
+/** Days a fact or surface stays fresh, overriding the default (SPEC-0016). */
+const freshDays = z
+  .number()
+  .int({ error: 'must be a whole number of days' })
+  .min(1, { error: 'must be at least 1' })
+  .max(365, { error: 'must be at most 365' });
 
 export const decisionSchema = z.strictObject({
   id: idOf('DEC'),
@@ -223,6 +247,10 @@ export const factSchema = z.strictObject({
   source: nonEmpty,
   source_date: isoDate,
   grade: z.enum(EVIDENCE_GRADES),
+  subject: z.enum(FACT_SUBJECTS).optional(),
+  /** The day a person last confirmed the fact still holds (`brain verify`); `updated` stays put. */
+  verified: isoDate.optional(),
+  fresh_days: freshDays.optional(),
 });
 
 const anyId = z
@@ -263,6 +291,7 @@ export const surfaceSchema = z.strictObject({
   location: nonEmpty,
   cites: z.array(idOf('FACT')).min(1, { error: 'must cite at least one fact' }),
   verified: isoDate,
+  fresh_days: freshDays.optional(),
 });
 
 export type Goal = z.infer<typeof goalSchema>;
@@ -368,7 +397,9 @@ export const FIELD_ORDER: readonly string[] = [
   'parent',
   'step',
   'spec',
+  'scope_decision',
   'work_item',
+  'approved_on',
   'metric',
   'target_date',
   'next_action',
@@ -386,6 +417,7 @@ export const FIELD_ORDER: readonly string[] = [
   'source',
   'source_date',
   'grade',
+  'subject',
   'attendees',
   'closed',
   'what_happened',
@@ -395,6 +427,7 @@ export const FIELD_ORDER: readonly string[] = [
   'location',
   'cites',
   'verified',
+  'fresh_days',
 ];
 
 export interface FieldIssue {

@@ -54,9 +54,24 @@ export const configSchema = z.strictObject({
 
 export type LedgerConfig = z.infer<typeof configSchema>;
 
-/** Which rule a problem breaks. G1 to G3 are the Phase 1 gates; G4 and G5 are SPEC-0003; G6 is SPEC-0004. */
+/**
+ * Which rule a problem breaks. G1 to G3 are the Phase 1 gates; G4 and G5 are SPEC-0003; G6 is
+ * SPEC-0004. `fresh`, `clock` and `scope` are the date warnings of SPEC-0016 and have no G number.
+ */
 export type IssueGate =
-  'G1' | 'G2' | 'G3' | 'G4' | 'G5' | 'G6' | 'schema' | 'link' | 'config' | 'step';
+  | 'G1'
+  | 'G2'
+  | 'G3'
+  | 'G4'
+  | 'G5'
+  | 'G6'
+  | 'schema'
+  | 'link'
+  | 'config'
+  | 'step'
+  | 'fresh'
+  | 'clock'
+  | 'scope';
 
 export interface Issue {
   gate: IssueGate;
@@ -65,6 +80,11 @@ export interface Issue {
   /** Path relative to the ledger root, using forward slashes. */
   file: string;
   message: string;
+  /**
+   * `'warning'` for a date warning from `checkWarnings` (SPEC-0016, REQ-250). An issue with no
+   * level is a problem.
+   */
+  level?: 'warning';
 }
 
 export interface LedgerRecord<T extends RecordData = RecordData> {
