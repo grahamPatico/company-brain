@@ -41,7 +41,7 @@ In the commands below, `brain` means `node packages/cli/dist/bin.js` (or put `pa
 
 Four ideas, in order.
 
-**1. Every fact has one home.** Each goal, work item, spec, fact and decision is one Markdown file with a short block of labeled fields at the top. "Supplier lead time is 4 weeks" lives in `ledger/facts/FACT-0001.md`, with an owner, a source and the date it was last true. Git keeps every version and who made it.
+**1. Every fact has one home.** Each goal, work item, spec, fact and decision is one Markdown file with a short block of labeled fields at the top. "Supplier lead time is 4 weeks" lives in `ledger/facts/FACT-0001.md`, with an owner, a source and the date it was last true. A fact can also record its source chain (the source, its sub source and deeper, each dated) and the facts it is worked out from (`depends_on`), so when supplier cost changes, the landed cost built on it is flagged too. Git keeps every version and who made it.
 
 **2. Copies are registered.** A *surface* is any place outside the ledger that repeats a fact: the store's product page, the shipping policy, a support macro, a sales deck, a README. Each surface is a record that says where it is, who owns it and which facts it cites. Now the ledger knows every copy, and `brain render` can fill a surface from its facts while `brain scan` searches local files for old claims.
 
@@ -288,6 +288,29 @@ budget:
 
 Ready, but it cannot go active until it links an approved spec (gate G2).
 ```
+
+A fact adds `source`, `source_date` and `grade`, and may add `value`, `sources` (a chain of up to five sources, each with a `via` up to three levels deep) and `depends_on` (the facts it relies on). `brain trace` shows both:
+
+```text
+$ brain trace FACT-0002
+FACT-0002  Trail camera landed cost is $400 per unit
+  status: current  grade: worked_out  owner: bob  value: $400
+  updated: 2026-11-15  verified: never  sync: OUT OF SYNC (G7: FACT-0001)
+
+Sources:
+  summary: Q4 unit economics sheet (2026-11-15)
+  - docs/finance/q4-unit-economics.md (2026-11-15)
+    via Factory quote 441 (2026-11-10) [table 2]
+
+Upstream (depends_on):
+  - FACT-0001  Supplier unit cost is $370  [value: $370, updated: 2026-12-01]  STALE
+
+Downstream:
+  - FACT-0003  Retail price is $800 at 50% margin  (owner: cy, value: $800)  in sync
+    - SURF-0001  store: pricing page  (owner: cy, verified: 2026-11-15)  in sync
+```
+
+The [render and scan guide](docs/guide/render-and-scan.md#trace-where-a-fact-comes-from) explains the rules.
 
 The full contract is in [docs/specs/phase-1.md](docs/specs/phase-1.md), with additions in each spec listed under [What is built](#what-is-built).
 
