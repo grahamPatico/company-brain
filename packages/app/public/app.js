@@ -1923,12 +1923,21 @@ function drawChrome() {
   badge.setAttribute('aria-label', `${waiting} waiting`);
 }
 
+// A Map, so a name from the address bar can only ever pick one of these views.
+const VIEW_BY_NAME = new Map(Object.entries(VIEWS));
+
 let lastRoute = null;
 async function render() {
   const hash = location.hash.slice(1) || 'today';
   const recordMatch = /^r\/([A-Z]+-\d{4,})$/.exec(hash);
   const proposalMatch = /^p\/([A-Z]+-\d{4,}-\d+)$/.exec(hash);
-  const name = recordMatch ? null : proposalMatch ? 'proposals' : VIEWS[hash] ? hash : 'today';
+  const name = recordMatch
+    ? null
+    : proposalMatch
+      ? 'proposals'
+      : VIEW_BY_NAME.has(hash)
+        ? hash
+        : 'today';
   for (const a of document.querySelectorAll('#nav a')) {
     if (a.dataset.view === name) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
@@ -1937,7 +1946,7 @@ async function render() {
     ? await viewRecord(recordMatch[1])
     : proposalMatch
       ? await viewProposal(proposalMatch[1])
-      : await VIEWS[name]();
+      : await (VIEW_BY_NAME.get(name) ?? VIEWS.today)();
   view.replaceChildren(...content.flat().filter(Boolean));
   const heading = recordMatch ? recordMatch[1] : proposalMatch ? proposalMatch[1] : TITLES[name];
   document.title = `${heading} · company-brain`;
