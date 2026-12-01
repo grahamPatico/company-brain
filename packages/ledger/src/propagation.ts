@@ -46,7 +46,8 @@ async function save(root: string, data: RecordData, body: string): Promise<strin
   }
 }
 
-function appendSection(body: string, section: string): string {
+/** Append a dated section to a record body, with one blank line before it. */
+export function appendSection(body: string, section: string): string {
   return body.trim().length > 0 ? `${body.trimEnd()}\n\n${section}` : section;
 }
 
@@ -61,6 +62,10 @@ export interface ImpactRow {
   inSync: boolean;
   daysOutOfSync: number;
   stale: StaleCite[];
+  /** The template of a rendered surface (SPEC-0020, REQ-347). */
+  template?: string;
+  /** Where a rendered surface is written, relative to the folder that holds the ledger. */
+  output?: string;
 }
 
 export interface Impact {
@@ -90,6 +95,8 @@ export function impactOf(ledger: Ledger, factId: string, today: string = todayIs
         inSync: stale.length === 0,
         daysOutOfSync: daysOutOfSync(stale, today),
         stale,
+        ...(r.data.template !== undefined ? { template: r.data.template } : {}),
+        ...(r.data.output !== undefined ? { output: r.data.output } : {}),
       };
     })
     .sort((a, b) => a.person.localeCompare(b.person) || a.id.localeCompare(b.id));
@@ -145,12 +152,21 @@ export async function changeFact(
   const extra = Object.fromEntries(
     Object.entries(input.fields ?? {}).filter(([k]) => !forbidden.includes(k)),
   );
-  const checked = validateRecordData({
-    ...fact.data,
-    ...extra,
-    title,
-    updated: today,
-  });
+  const merged: Record<string, unknown> = { ...fact.data, ...extra, title, updated: today };
+  // REQ-329: the value is one line of text, kept as given; an empty value removes it. Anything
+  // but text is refused, so a number such as 8.50 is never rewritten as "8.5".
+  if (Object.hasOwn(extra, 'value')) {
+    const raw = extra.value;
+    if (typeof raw !== 'string') {
+      throw new GateError(
+        `${id}: value must be one line of text, such as "$1,200"; pass an empty value to remove it`,
+      );
+    }
+    const value = oneLine(raw);
+    if (value.length === 0) Reflect.deleteProperty(merged, 'value');
+    else merged.value = value;
+  }
+  const checked = validateRecordData(merged);
   if (!checked.ok) {
     throw new GateError(
       `${id} would not be a valid fact`,
@@ -162,7 +178,14 @@ export async function changeFact(
       })),
     );
   }
-  const section = `## Changed ${today}\n\nWas: ${fact.data.title}\nNow: ${title}\nReason: ${reason}`;
+  // REQ-329: an altered or removed value is kept beside the old claim, so `brain scan` can find it.
+  const oldValue = fact.data.value;
+  const newValue = (checked.data as Fact).value;
+  const valueLines =
+    oldValue !== undefined && oldValue !== newValue
+      ? `\nWas value: ${oldValue}\nNow value: ${newValue ?? '(none)'}`
+      : '';
+  const section = `## Changed ${today}\n\nWas: ${fact.data.title}\nNow: ${title}${valueLines}\nReason: ${reason}`;
   const body = appendSection(fact.body, section);
   const file = await save(root, checked.data, body);
   const after = await loadLedger(root);
@@ -239,12 +262,13 @@ export async function verifyRecord(
 export interface TimelineEvent {
   date: string;
   id: string;
-  kind: 'created' | 'changed' | 'verified' | 'stopped' | 'handed off' | 'triaged' | 'done';
+  kind:
+    'created' | 'changed' | 'verified' | 'stopped' | 'handed off' | 'triaged' | 'done' | 'rendered';
   text: string;
 }
 
 const SECTION_RE =
-  /^## (Changed|Verified|Stopped|Handed off|Triaged|Done) (\d{4}-\d{2}-\d{2})[ \t]*\n\n?([^\n]*)/gm;
+  /^## (Changed|Verified|Stopped|Handed off|Triaged|Done|Rendered) (\d{4}-\d{2}-\d{2})[ \t]*\n\n?([^\n]*)/gm;
 
 /**
  * The title a record had when it was created. `brain change` appends sections in order, so the
@@ -275,7 +299,16 @@ export function timeline(
       events.push({ date, id: r.id, kind, text });
     }
   }
-  const order = ['created', 'triaged', 'changed', 'handed off', 'verified', 'done', 'stopped'];
+  const order = [
+    'created',
+    'triaged',
+    'changed',
+    'rendered',
+    'handed off',
+    'verified',
+    'done',
+    'stopped',
+  ];
   return events
     .filter((e) => filter.since === undefined || e.date >= filter.since)
     .sort(

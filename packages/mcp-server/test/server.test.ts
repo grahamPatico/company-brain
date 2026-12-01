@@ -101,6 +101,15 @@ describe('mcp server', () => {
     }
   });
 
+  it('REQ-358 SPEC-0020 adds no tool and no resource: no render, no scan', async () => {
+    const { tools } = await client.listTools();
+    const names = tools.map((t) => t.name).sort();
+    expect(names).toEqual([...TOOL_NAMES].sort());
+    expect(names.some((n) => n.includes('render') || n.includes('scan'))).toBe(false);
+    const { resources } = await client.listResources();
+    expect(resources.map((r) => r.uri)).toEqual([CONTEXT_URI, DIGEST_URI]);
+  });
+
   it('REQ-148 exposes the context brief as a resource, with no new tool', async () => {
     const { resources } = await client.listResources();
     // SPEC-0017 (REQ-283) added the read-only digest beside it.

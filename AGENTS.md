@@ -89,6 +89,10 @@ If a gate refuses something, that is the system working. Do not edit files by ha
 
 `brain app` has New, Edit, Change the claim and Mark verified forms for people (SPEC-0019, draft). An agent never uses the workspace's New, Edit, Change the claim or Mark verified forms, even when it can drive a browser; it keeps proposing through `ledger_propose`. The forms never set a status and refuse every change `brain guard` lists.
 
+## Rendered docs and the stale scan
+
+`brain render` (SPEC-0020, draft) fills each surface that has a `template` and an `output` from the facts it cites, writing local files only. It sets the surface's `rendered` date and never `verified` or a status, and `brain render --check` writes nothing and proves the outputs are current. An agent may run both. Never edit a rendered output by hand (it carries a generated marker and render refuses to overwrite an edited one): change the fact through a proposal or the template through a pull request. `brain scan <path>` only reads and may be run by anyone; report its matches to the person you are working for, never act on them yourself. Neither command publishes, uploads or commits anything.
+
 ## Checker mode and the guard
 
 Checker mode (SPEC-0018, draft) lets a team of one or two use `checker: proof` on standard-risk or low-risk work in place of a second person; only an accepted decision named in `config.yaml` turns it on, and a person still closes the item once a passing Verification by someone or something other than the owner is on record. `brain guard --base <ref>` flags statuses an agent never sets, any `config.yaml` change, a changed done test on started work, a checker switched to `proof`, a lowered risk class and edits to the proposal archive. It is a speed bump, not a lock. Run `brain guard --base <main>` before you hand work back, and if it lists anything, leave it for a person. Never edit `checker_mode` or `guard` in `config.yaml`, and never change a decision's status.

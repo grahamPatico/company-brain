@@ -70,6 +70,13 @@ import {
   commandForVerification,
   verifyByCommand,
   type CommandRun,
+  invalidSurfaces,
+  isRenderedSurface,
+  renderSurfaces,
+  scanPath,
+  ScanPathError,
+  type RenderResult,
+  type ScanResult,
 } from '@company-brain/ledger';
 import { formatGuard, GuardUsageError, runGuard } from './guard.js';
 import { Command, CommanderError, Option } from 'commander';
@@ -185,7 +192,10 @@ interface GlobalOptions {
 /** Field name parts that could reach Object.prototype, so they are never accepted. */
 const FORBIDDEN_PARTS = new Set(['__proto__', 'constructor', 'prototype']);
 
-/** Parse `key=value` pairs. Values are read as YAML, so `3`, `[a, b]` and `{x: 1}` work. */
+/**
+ * Parse `key=value` pairs. Values are read as YAML, so `3`, `[a, b]` and `{x: 1}` work, except a
+ * fact's `value`, which is kept exactly as typed.
+ */
 export function parseAssignments(pairs: readonly string[]): Record<string, unknown> {
   const fields: Record<string, unknown> = {};
   for (const pair of pairs) {
@@ -198,10 +208,15 @@ export function parseAssignments(pairs: readonly string[]): Record<string, unkno
       throw new UsageError(`bad field name "${key}"`);
     }
     let value: unknown;
-    try {
-      value = raw === '' ? '' : parseYaml(raw);
-    } catch {
+    if (key === 'value') {
+      // A fact's value (SPEC-0020, REQ-329) is text as typed: "8.50" stays "8.50", not 8.5.
       value = raw;
+    } else {
+      try {
+        value = raw === '' ? '' : parseYaml(raw);
+      } catch {
+        value = raw;
+      }
     }
     // Dates and ids stay strings even when YAML would read them otherwise.
     if (typeof value !== 'string' && isIsoDate(raw.trim())) value = raw.trim();
@@ -496,7 +511,16 @@ export function createProgram(context: RunContext = {}): Command {
     println(`${String(impact.surfaces.length)} surface(s) cite ${impact.fact}:`);
     for (const row of impact.surfaces) {
       const state = row.inSync ? 'in sync' : `OUT OF SYNC ${String(row.daysOutOfSync)} day(s)`;
-      println(`  ${row.id}  ${state.padEnd(22)} ${row.person.padEnd(14)} ${row.location}`);
+      // REQ-347: a rendered surface is brought back in sync by brain render.
+      const hint =
+        row.inSync || row.template === undefined
+          ? ''
+          : row.stale.some((c) => c.retired)
+            ? '  remove or replace the retired cite'
+            : `  run "brain render ${row.id}"`;
+      println(
+        `  ${row.id}  ${state.padEnd(22)} ${row.person.padEnd(14)} ${oneLine(row.location)}${hint}`,
+      );
     }
     if (impact.notify.length > 0) {
       println('Tell:');
@@ -512,12 +536,13 @@ export function createProgram(context: RunContext = {}): Command {
     .argument('<id>', 'FACT id')
     .requiredOption('--title <claim>', 'the new claim')
     .requiredOption('--reason <text>', 'why it changed')
-    .option('--set <key=value>', 'other fact fields, such as source or grade', collect, [])
+    .option('--set <key=value>', 'other fact fields, such as source, grade or value', collect, [])
+    .option('--render', 'then render every rendered surface that cites the fact (SPEC-0020)')
     .option('--json', 'print the result as JSON')
     .action(
       async (
         id: string,
-        opts: { title: string; reason: string; set: string[]; json?: boolean },
+        opts: { title: string; reason: string; set: string[]; render?: boolean; json?: boolean },
       ) => {
         const { root, options } = globals();
         const { result, impact } = await changeFact(
@@ -526,14 +551,172 @@ export function createProgram(context: RunContext = {}): Command {
           { title: opts.title, reason: opts.reason, fields: parseAssignments(opts.set) },
           options,
         );
+        // REQ-347: the change is written first and kept even when a render is refused.
+        const rendered =
+          opts.render === true
+            ? await renderSurfaces(
+                root,
+                impact.surfaces.filter((s) => s.template !== undefined).map((s) => s.id),
+                options,
+              )
+            : undefined;
+        const refused = rendered?.some((r) => r.state === 'refused') === true;
         if (opts.json) {
-          println(JSON.stringify({ id: result.id, file: result.file, impact }, null, 2));
-          return;
+          println(
+            JSON.stringify(
+              {
+                id: result.id,
+                file: result.file,
+                impact,
+                ...(rendered ? { rendered: rendered.map(renderJson) } : {}),
+              },
+              null,
+              2,
+            ),
+          );
+        } else {
+          println(`Changed ${result.id} (${result.file}): ${oneLine(result.data.title)}`);
+          printImpact(impact);
+          if (rendered !== undefined) {
+            println(
+              rendered.length === 0
+                ? 'No rendered surface cites it; nothing to render.'
+                : 'Rendered:',
+            );
+            for (const r of rendered) println(renderLine(r));
+          }
         }
-        println(`Changed ${result.id} (${result.file}): ${result.data.title}`);
-        printImpact(impact);
+        if (refused) throw new CheckFailed();
       },
     );
+
+  program
+    .command('render')
+    .description(
+      'fill rendered surfaces from their templates and facts (SPEC-0020); sets rendered, never verified',
+    )
+    .argument('[id]', 'one SURF id; default every active surface with a template')
+    .option('--check', 'write nothing; exit 1 unless every output is current')
+    .option('--json', 'print JSON')
+    .action(async (id: string | undefined, opts: { check?: boolean; json?: boolean }) => {
+      const { root, options } = globals();
+      const loaded = await loadLedger(root);
+      if (
+        id === undefined &&
+        !loaded.records.some(isRenderedSurface) &&
+        invalidSurfaces(loaded).length === 0
+      ) {
+        if (opts.json) println(JSON.stringify({ surfaces: [] }, null, 2));
+        else println(`No rendered surface in ${label()}: no active surface has a template.`);
+        return;
+      }
+      const results = await renderSurfaces(root, id === undefined ? undefined : [id], {
+        ...options,
+        ...(opts.check === true ? { check: true } : {}),
+      });
+      if (opts.json) {
+        println(JSON.stringify({ surfaces: results.map(renderJson) }, null, 2));
+      } else {
+        for (const r of results) println(renderLine(r));
+      }
+      const failed =
+        opts.check === true
+          ? results.some((r) => r.state !== 'current')
+          : results.some((r) => r.state === 'refused');
+      if (failed) throw new CheckFailed();
+    });
+
+  program
+    .command('scan')
+    .description(
+      'search local text files for old claims and values of changed facts (SPEC-0020); writes nothing',
+    )
+    .argument('<path>', 'a folder or one file')
+    .option('--ext <list>', 'file types to read, comma separated, replacing the default list')
+    .option('--fact <id>', 'only this fact')
+    .option('--since <date>', 'only changes on or after this date')
+    .option('--json', 'print JSON')
+    .action(
+      async (
+        path: string,
+        opts: { ext?: string; fact?: string; since?: string; json?: boolean },
+      ) => {
+        const { root } = globals();
+        if (opts.since !== undefined && !isIsoDate(opts.since)) {
+          throw new UsageError(`--since must be YYYY-MM-DD, got "${opts.since}"`);
+        }
+        if (opts.fact !== undefined && !/^FACT-\d{4,}$/.test(opts.fact)) {
+          throw new UsageError(`--fact must be a fact id like FACT-0001, got "${opts.fact}"`);
+        }
+        let extensions: string[] | undefined;
+        if (opts.ext !== undefined) {
+          extensions = opts.ext
+            .split(',')
+            .map((e) => e.trim().toLowerCase())
+            .filter((e) => e.length > 0)
+            .map((e) => (e.startsWith('.') ? e : `.${e}`));
+          if (extensions.length === 0 || extensions.some((e) => !/^\.[a-z0-9]+$/.test(e))) {
+            throw new UsageError('--ext expects a list such as md,txt,html');
+          }
+        }
+        const ledger = await loadLedger(root);
+        if (opts.fact !== undefined) {
+          const named = ledger.records.find((r) => r.id === opts.fact);
+          if (named === undefined) {
+            throw new UsageError(`--fact ${opts.fact} does not exist in ${label()}`);
+          }
+          if (named.data.type !== 'fact') {
+            throw new UsageError(`--fact ${opts.fact} is a ${named.type}, not a fact`);
+          }
+        }
+        let result: ScanResult;
+        try {
+          result = await scanPath(ledger, resolve(cwd, path), path, {
+            ...(extensions !== undefined ? { extensions } : {}),
+            ...(opts.fact !== undefined ? { fact: opts.fact } : {}),
+            ...(opts.since !== undefined ? { since: opts.since } : {}),
+          });
+        } catch (error) {
+          if (error instanceof ScanPathError) throw new UsageError(oneLine(error.message));
+          throw error;
+        }
+        if (opts.json) {
+          println(JSON.stringify(scanJson(result), null, 2));
+        } else {
+          printScan(result);
+        }
+        if (result.matches.length > 0) throw new CheckFailed();
+        if (result.incomplete) {
+          throw new UsageError(
+            'the scan stopped early at a limit and found no match, so a clean result cannot be claimed; scan a smaller folder',
+          );
+        }
+      },
+    );
+
+  const printScan = (result: ScanResult): void => {
+    // REQ-354: no line of a scanned file is ever printed; only ledger text, made one line.
+    for (const m of result.matches) {
+      println(
+        `${oneLine(m.file)}:${String(m.line)}: ${m.fact} old ${m.kind} "${oneLine(m.needle)}" (changed ${m.date}, now "${oneLine(m.current)}") ${m.match}, ${m.linked ?? 'unlinked'}`,
+      );
+    }
+    for (const note of result.notes) println(`note: ${oneLine(note)}`);
+    const skippedFiles = Object.entries(result.files.skipped);
+    const skippedTotal = skippedFiles.reduce((n, [, k]) => n + k, 0);
+    println(
+      `Scanned ${oneLine(result.root)}: ${String(result.files.read)} file(s) read, ${String(skippedTotal)} skipped${
+        skippedTotal > 0 ? ` (${skippedFiles.map(([r, n]) => `${r} ${String(n)}`).join(', ')})` : ''
+      }; ${String(result.needles.length)} needle(s) used, ${String(result.skipped.length)} skipped; ${String(result.matches.length)} match(es)${
+        result.incomplete ? '; INCOMPLETE' : ''
+      }.`,
+    );
+    if (result.needles.length === 0) {
+      println(
+        'No old claim or value to look for: no current fact has a Changed section with a usable Was line.',
+      );
+    }
+  };
 
   program
     .command('impact')
@@ -1368,6 +1551,45 @@ async function runCommand(command: string, dir: string): Promise<Omit<CommandRun
 
 class CheckFailed extends Error {
   override name = 'CheckFailed';
+}
+
+/** The JSON shape of one render result (REQ-346). */
+function renderJson(r: RenderResult): Record<string, unknown> {
+  return {
+    id: r.id,
+    template: r.template,
+    output: r.output,
+    state: r.state,
+    facts: r.facts,
+    ...(r.reason !== undefined ? { reason: r.reason } : {}),
+  };
+}
+
+/** One line per surface: written, unchanged, current, out of date or refused (REQ-344, REQ-345). */
+function renderLine(r: RenderResult): string {
+  if (r.state === 'refused') return `  ${r.id}  refused: ${oneLine(r.reason ?? '')}`;
+  const note = r.reason !== undefined ? ` (${oneLine(r.reason)})` : '';
+  return `  ${r.id}  ${r.state.padEnd(11)} templates/${r.template} -> ${r.output}${note}`;
+}
+
+/** The JSON shape of a scan (REQ-355). */
+function scanJson(result: ScanResult): Record<string, unknown> {
+  return {
+    root: result.root,
+    needles: result.needles,
+    skipped: result.skipped,
+    files: result.files,
+    matches: result.matches.map((m) => ({
+      file: m.file,
+      line: m.line,
+      fact: m.fact,
+      kind: m.kind,
+      needle: m.needle,
+      match: m.match,
+      linked: m.linked,
+    })),
+    incomplete: result.incomplete,
+  };
 }
 
 /** Run the CLI and return an exit code instead of exiting the process. */

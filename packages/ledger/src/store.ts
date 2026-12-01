@@ -88,7 +88,9 @@ export type IssueGate =
   | 'proof'
   | 'fresh'
   | 'clock'
-  | 'scope';
+  | 'scope'
+  /** A refused render (SPEC-0020, REQ-348). Never reported by `brain check`. */
+  | 'render';
 
 export interface Issue {
   gate: IssueGate;
@@ -356,7 +358,8 @@ export class LedgerPathError extends Error {
   override name = 'LedgerPathError';
 }
 
-function isInside(root: string, path: string): boolean {
+/** True when `path` is `root` or inside it. Both should already be real paths. */
+export function isInside(root: string, path: string): boolean {
   const rel = relative(root, path);
   return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 }

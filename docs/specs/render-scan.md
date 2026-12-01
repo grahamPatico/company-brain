@@ -7,7 +7,7 @@
 - Depends on: phase 1 (the record contract, REQ-013 the message format, REQ-030 and REQ-033 no new MCP tool), SPEC-0004 (facts, surfaces, `changeFact`, `brain impact`, `brain verify`, gate G6; draft), SPEC-0016 (freshness warnings; draft), SPEC-0019 (the workspace forms and `oneLine`; draft)
 - Design source: the outside review of 2026-11-30, [docs/reviews/2026-11-30-neon.md](../reviews/2026-11-30-neon.md) (section 3, improvement 7), recorded as WI-0029 by SPEC-0014 (REQ-220); the design outline, [docs/design/outline.md](../design/outline.md) (L5 Doc Renderer and Change Propagator, contract C4)
 
-Nothing in this spec is built. The spec stays a draft for the owner to review, and WI-0029 stays proposed.
+The code was built against this draft on 2026-11-30 at the owner's request, before any approval. The spec stays a draft for the owner to review, and WI-0029 stays proposed. An independent check the same day found gaps, now fixed in the code and written into the requirements below: a render and a fact change on the same day read as in sync (REQ-332 now also compares a fact fingerprint the render records, so the done test runs every step on 2026-11-30); a `rendered` date set by hand in the future silenced G6; a retired cite the template does not use made every render rewrite the record; `--set value=8.50` was stored as `8.5`; CRLF line ends were taken for a hand edit; an invalid surface was reported as not found; `brain scan --fact` accepted a fact that does not exist; and scan time grew with the number of needles.
 
 ## In order to
 

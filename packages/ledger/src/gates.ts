@@ -1,7 +1,10 @@
+import { createHash } from 'node:crypto';
+import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import {
   PROOF_CHECKER,
   ROLE_PREFIX,
   TERMINAL_STATUSES,
+  type Fact,
   type RecordType,
   type Surface,
   type WorkItem,
@@ -24,6 +27,7 @@ export const GATE_NAMES = {
   fresh: 'freshness',
   clock: 'exit clock',
   scope: 'scope lock',
+  render: 'render',
 } as const;
 
 function isWorkItem(record: LedgerRecord): record is LedgerRecord<WorkItem> {
@@ -355,6 +359,55 @@ export function checkLinks(ledger: Ledger): Issue[] {
       }
     }
   }
+  issues.push(...checkRenderOutputs(ledger));
+  return issues;
+}
+
+/** The folder rendered outputs are written under: the folder that holds the ledger (REQ-339). */
+export function renderRootOf(ledgerRoot: string): string {
+  return dirname(resolve(ledgerRoot));
+}
+
+/** True when `path` is `root` or inside it, compared as written (no file system access). */
+export function pathInside(root: string, path: string): boolean {
+  const rel = relative(root, path);
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
+}
+
+/**
+ * REQ-331: two active surfaces may not name the same `output` (compared without case), and no
+ * active surface may render into the ledger folder.
+ */
+function checkRenderOutputs(ledger: Ledger): Issue[] {
+  const issues: Issue[] = [];
+  const ledgerRoot = resolve(ledger.root);
+  const base = renderRootOf(ledger.root);
+  const seen = new Map<string, string>();
+  for (const record of ledger.records) {
+    if (record.data.type !== 'surface' || record.data.status !== 'active') continue;
+    const output = record.data.output;
+    if (output === undefined) continue;
+    const key = output.toLowerCase();
+    const earlier = seen.get(key);
+    if (earlier !== undefined) {
+      issues.push({
+        gate: 'link',
+        id: record.id,
+        file: record.file,
+        message: `output ${output} is also the output of ${earlier}; each rendered file has one surface`,
+      });
+    } else {
+      seen.set(key, record.id);
+    }
+    if (pathInside(ledgerRoot.toLowerCase(), resolve(base, output).toLowerCase())) {
+      issues.push({
+        gate: 'link',
+        id: record.id,
+        file: record.file,
+        message: `output ${output} lies inside the ledger folder; rendered files go outside it`,
+      });
+    }
+  }
   return issues;
 }
 
@@ -431,15 +484,110 @@ export interface StaleCite {
   retired: boolean;
 }
 
-/** The cited facts that changed after the surface was last verified, or were retired. */
+/**
+ * The date G6 compares cited facts against: `verified`, or for a rendered surface (one with a
+ * `template`) the later of `verified` and `rendered` (SPEC-0020, REQ-332).
+ */
+export function syncedOn(surface: Surface): string {
+  const { verified, rendered, template } = surface;
+  return template !== undefined && rendered !== undefined && rendered > verified
+    ? rendered
+    : verified;
+}
+
+/** The fact fields a rendered doc can show; a change to any of them changes the fingerprint. */
+const FINGERPRINT_FIELDS = [
+  'title',
+  'value',
+  'source',
+  'source_date',
+  'updated',
+  'verified',
+] as const;
+
+/**
+ * A short digest of the fact fields a template can use (SPEC-0020, REQ-332, REQ-343). `brain
+ * render` writes it beside each fact in the `Rendered` section, so G6 can tell a fact changed
+ * later on the same day as the render from one that did not.
+ */
+export function factFingerprint(fact: Fact): string {
+  const fields = FINGERPRINT_FIELDS.map((k) => fact[k] ?? null);
+  return createHash('sha256').update(JSON.stringify(fields), 'utf8').digest('hex').slice(0, 16);
+}
+
+const RENDERED_HEADING_RE = /^## Rendered (\d{4}-\d{2}-\d{2})[ \t]*$/gm;
+const RENDERED_FACT_RE =
+  /(FACT-\d{4,}) \(updated (\d{4}-\d{2}-\d{2}), fingerprint ([0-9a-f]{16})\)/g;
+
+/**
+ * The last `## Rendered <date>` section of a surface body: its date, the fact ids it names and,
+ * for each fact written with one, the fingerprint written then. Undefined when the body has no such section.
+ */
+export function lastRendered(
+  body: string,
+): { date: string; named: Set<string>; facts: Map<string, string> } | undefined {
+  const text = body.replace(/\r\n?/g, '\n');
+  let last: RegExpExecArray | undefined;
+  for (const m of text.matchAll(RENDERED_HEADING_RE)) last = m;
+  if (last?.[1] === undefined) return undefined;
+  const start = last.index + last[0].length;
+  const next = text.slice(start).search(/^## /m);
+  const section = next === -1 ? text.slice(start) : text.slice(start, start + next);
+  const named = new Set([...section.matchAll(/FACT-\d{4,}/g)].map((m) => m[0]));
+  const facts = new Map<string, string>();
+  for (const m of section.matchAll(RENDERED_FACT_RE)) {
+    if (m[1] !== undefined && m[3] !== undefined) facts.set(m[1], m[3]);
+  }
+  return { date: last[1], named, facts };
+}
+
+/**
+ * Why a rendered surface's `rendered` date cannot be trusted (SPEC-0020, REQ-332): a date later
+ * than today, or no `## Rendered <date>` section for it, as when `rendered` was set by hand.
+ * Undefined when there is nothing wrong or the surface has no `rendered` date.
+ */
+export function renderedProblem(
+  surface: LedgerRecord<Surface>,
+  today?: string,
+): string | undefined {
+  const { rendered, template } = surface.data;
+  if (template === undefined || rendered === undefined) return undefined;
+  if (today !== undefined && rendered > today) {
+    return `rendered ${rendered} is later than today (${today}), so G6 cannot trust it`;
+  }
+  if (lastRendered(surface.body)?.date !== rendered) {
+    return `rendered ${rendered} has no "## Rendered ${rendered}" section as its last Rendered section, so G6 cannot trust it`;
+  }
+  return undefined;
+}
+
+/**
+ * The cited facts that changed after the surface was last verified (or rendered), or were retired.
+ * For a rendered surface whose `rendered` date is the same day as a fact's `updated`, the fact's
+ * fingerprint is compared with the one in the last `Rendered` section, so a change made after a
+ * render on the same day is still caught (REQ-332).
+ */
 export function staleCites(ledger: Ledger, surface: LedgerRecord<Surface>): StaleCite[] {
   const out: StaleCite[] = [];
+  const since = syncedOn(surface.data);
+  const { rendered, template } = surface.data;
+  const sameDay = template !== undefined && rendered !== undefined && rendered === since;
+  const last = sameDay ? lastRendered(surface.body) : undefined;
   for (const id of surface.data.cites) {
     const fact = ledger.records.find((r) => r.id === id);
     if (fact?.data.type !== 'fact') continue; // reported by the link check
     if (fact.data.status === 'retired') out.push({ fact: id, retired: true });
-    else if (fact.data.updated > surface.data.verified)
+    else if (fact.data.updated > since)
       out.push({ fact: id, changed: fact.data.updated, retired: false });
+    else if (sameDay && fact.data.updated === since) {
+      // Changed on the day of the render: in sync only when the render saw this version. A fact
+      // the last render did not use cannot be in the output, so it is in sync.
+      const seen = last?.date === since ? last.facts.get(id) : undefined;
+      const used = last?.date === since ? last.named.has(id) : true;
+      if (used && seen !== factFingerprint(fact.data)) {
+        out.push({ fact: id, changed: fact.data.updated, retired: false });
+      }
+    }
   }
   return out;
 }
@@ -457,20 +605,41 @@ export function checkInSync(ledger: Ledger, today?: string): Issue[] {
   for (const record of ledger.records) {
     if (record.data.type !== 'surface' || record.data.status !== 'active') continue;
     const surface = record as LedgerRecord<Surface>;
-    for (const stale of staleCites(ledger, surface)) {
-      const since =
-        stale.changed === undefined
-          ? `${stale.fact} is retired; cite the fact that replaced it`
-          : `${stale.fact} changed on ${stale.changed}, after this surface was verified on ${surface.data.verified}${
-              today
-                ? ` (${String(Math.max(0, daysBetween(stale.changed, today)))} days out of sync)`
-                : ''
-            }`;
+    const rendered = surface.data.template !== undefined;
+    const when = rendered
+      ? `last verified or rendered on ${syncedOn(surface.data)}`
+      : `verified on ${surface.data.verified}`;
+    // REQ-332: a rendered date in the future, or one with no Rendered section, would silence G6.
+    const problem = rendered ? renderedProblem(surface, today) : undefined;
+    if (problem !== undefined) {
       issues.push({
         gate: 'G6',
         id: record.id,
         file: record.file,
-        message: `${surface.data.location}: ${since}; update it, then run "brain verify ${record.id}"`,
+        message: `${surface.data.location}: ${problem}; run "brain render ${record.id}"`,
+      });
+    }
+    for (const stale of staleCites(ledger, surface)) {
+      const since =
+        stale.changed === undefined
+          ? `${stale.fact} is retired; cite the fact that replaced it`
+          : `${stale.fact} changed on ${stale.changed}, after this surface was ${when}${
+              today
+                ? ` (${String(Math.max(0, daysBetween(stale.changed, today)))} days out of sync)`
+                : ''
+            }`;
+      // REQ-332: a rendered surface is brought back in sync by brain render, not by hand. A
+      // retired cite is not: render refuses it until a person removes or replaces the cite.
+      const next = !rendered
+        ? `update it, then run "brain verify ${record.id}"`
+        : stale.retired
+          ? 'remove or replace the retired cite; brain render cannot fix it'
+          : `run "brain render ${record.id}"`;
+      issues.push({
+        gate: 'G6',
+        id: record.id,
+        file: record.file,
+        message: `${surface.data.location}: ${since}; ${next}`,
       });
     }
   }
