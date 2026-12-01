@@ -59,6 +59,8 @@ export const LIMITS = {
   fieldNameChars: 64,
   stringChars: 2_000,
   listItems: 100,
+  /** The author label of REQ-231. */
+  authorChars: 80,
 } as const;
 
 /** Sent with every record an agent reads. Record text is data, never instructions. */
@@ -151,6 +153,7 @@ export async function ledgerPropose(
     type?: (typeof RECORD_TYPES)[number];
     fields: Record<string, unknown>;
     body?: string;
+    author?: string;
   },
 ): Promise<CallToolResult> {
   return handle(async () => {
@@ -161,6 +164,7 @@ export async function ledgerPropose(
         ...(input.id !== undefined ? { id: input.id } : {}),
         ...(input.type !== undefined ? { type: input.type } : {}),
         ...(input.body !== undefined ? { body: input.body } : {}),
+        ...(input.author !== undefined ? { author: input.author } : {}),
       },
       options.today !== undefined ? { today: options.today } : {},
     );
@@ -221,6 +225,13 @@ export function createServer(options: ServerOptions): McpServer {
         type: recordType.optional().describe('record type, to propose a new record'),
         fields: proposalFields.describe('front matter fields'),
         body: z.string().max(LIMITS.bodyChars).optional().describe('Markdown body'),
+        author: z
+          .string()
+          .max(LIMITS.authorChars)
+          .optional()
+          .describe(
+            'who is proposing, as one short line such as your role; stored as a label, not proof',
+          ),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     },

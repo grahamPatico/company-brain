@@ -363,3 +363,22 @@ describe('the interest list', () => {
     expect(read('site/index.html')).toContain('design-partner.yml');
   });
 });
+
+describe('the proposal inbox in the docs', () => {
+  it('REQ-246 the guide and AGENTS.md name the four commands, a person approving and the archive, and the roadmap keeps WI-0023 planned', () => {
+    const guide = read('docs/guide/ledger-and-gates.md');
+    const section = guide.slice(guide.indexOf('## Reviewing proposals'));
+    for (const text of [section, read('AGENTS.md')]) {
+      for (const cmd of ['brain proposals', 'brain proposal ', 'brain approve', 'brain reject'])
+        expect(text, cmd).toContain(cmd);
+      expect(text).toContain('proposals/archive/');
+      expect(text).toMatch(/SPEC-0015/);
+      expect(text).toMatch(/draft/);
+    }
+    expect(section).toMatch(/a person only/);
+    expect(section).toMatch(/speed bump, not a lock/);
+    const page = read('site/index.html');
+    const planned = page.slice(page.indexOf('<h3>Planned</h3>'));
+    expect(planned).toContain('WI-0023');
+  });
+});

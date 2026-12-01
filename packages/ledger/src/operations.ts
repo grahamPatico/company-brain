@@ -385,6 +385,42 @@ export interface ProposeInput {
   type?: RecordType;
   fields: Record<string, unknown>;
   body?: string;
+  /**
+   * Who says they wrote it, such as an agent's role (REQ-231). One line, at most 80 characters.
+   * It is written into a proposal file as a `# proposed-by:` comment and is a label, not proof.
+   */
+  author?: string;
+}
+
+/** The longest author label a proposal may carry (REQ-231). */
+export const AUTHOR_MAX_CHARS = 80;
+
+/** Make text one line: line breaks become spaces, other control characters go, ends are trimmed. */
+export function oneLine(text: string): string {
+  return (
+    text
+      .replace(/[\r\n\u2028\u2029]+/g, ' ')
+      // eslint-disable-next-line no-control-regex
+      .replace(/[\u0000-\u001f\u007f-\u009f]/g, '')
+      .trim()
+  );
+}
+
+/** Remove control characters (keeping tabs) so text from a proposal cannot steer a terminal. */
+export function stripControl(text: string): string {
+  // eslint-disable-next-line no-control-regex
+  return text.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, '');
+}
+
+/** Check and clean an author label, or undefined when none was given. */
+export function authorLabel(author: string | undefined): string | undefined {
+  if (author === undefined) return undefined;
+  const label = oneLine(author);
+  if (label.length === 0) return undefined;
+  if (label.length > AUTHOR_MAX_CHARS) {
+    throw new GateError(`the author label must be at most ${String(AUTHOR_MAX_CHARS)} characters`);
+  }
+  return label;
 }
 
 export interface ProposeResult {
@@ -403,11 +439,20 @@ export const DONE_TEST_FLAG = 'changes the done test of a started step';
 
 const STARTED_STEP_STATUSES = new Set(['active', 'blocked', 'done']);
 
-/** Put reviewer warnings at the top of a proposal file as YAML comments, which leave data alone. */
-function flagProposal(text: string, flags: readonly string[]): string {
-  if (flags.length === 0) return text;
-  const lines = flags.map((flag) => `# WARNING: ${flag}`).join('\n');
-  return text.replace(/^---\n/, `---\n${lines}\n`);
+/** The comment that carries a proposal's author label (REQ-231). */
+export const AUTHOR_COMMENT = '# proposed-by: ';
+
+/**
+ * Put the author label and reviewer warnings at the top of a proposal file as YAML comments,
+ * which leave data alone.
+ */
+function flagProposal(text: string, flags: readonly string[], author?: string): string {
+  const lines = [
+    ...(author !== undefined ? [`${AUTHOR_COMMENT}${author}`] : []),
+    ...flags.map((flag) => `# WARNING: ${oneLine(flag)}`),
+  ];
+  if (lines.length === 0) return text;
+  return text.replace(/^---\n/, `---\n${lines.join('\n')}\n`);
 }
 
 const IMMUTABLE = ['id', 'type', 'created', 'updated'] as const;
@@ -441,13 +486,15 @@ export async function proposeRecord(
       throw new GateError(`a proposal may not set ${key}; the ledger sets it`);
     }
   }
-  return withFreshId('could not write the proposal', () => proposeOnce(root, input, today));
+  const author = authorLabel(input.author);
+  return withFreshId('could not write the proposal', () => proposeOnce(root, input, today, author));
 }
 
 async function proposeOnce(
   root: string,
   input: ProposeInput,
   today: string,
+  author: string | undefined,
 ): Promise<ProposeResult> {
   const ledger = await loadLedger(root);
   requireConfig(ledger);
@@ -470,7 +517,8 @@ async function proposeOnce(
     // This type has no proposed status, so the record waits in proposals/ for its owner.
     validateOrThrow({ ...base, status: TYPE_INFO[type].defaultStatus }, `proposed ${type}`);
     const file = await nextProposalFile(root, id);
-    await saveFile(root, file, stringifyRecord({ ...base, status: 'proposed' }, body), 'create');
+    const text = flagProposal(stringifyRecord({ ...base, status: 'proposed' }, body), [], author);
+    await saveFile(root, file, text, 'create');
     return { id, file, path: join(root, file), kind: 'new_record_proposal', status: 'proposed' };
   }
 
@@ -505,7 +553,7 @@ async function proposeOnce(
     );
   }
   const file = await nextProposalFile(root, id);
-  const text = flagProposal(stringifyRecord({ ...data }, input.body ?? record.body), flags);
+  const text = flagProposal(stringifyRecord({ ...data }, input.body ?? record.body), flags, author);
   await saveFile(root, file, text, 'create');
   return {
     id,

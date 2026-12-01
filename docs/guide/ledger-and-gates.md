@@ -83,6 +83,24 @@ People and agents share one ledger with different rights.
 - **Agents read and propose.** Over MCP they have `ledger_get`, `ledger_query` and `ledger_propose`. A proposal is a new record with status `proposed`, or a proposal file at `ledger/proposals/<ID>-<n>.md` for a change to an existing record.
 - **People approve.** Setting a spec to `approved`, a decision to `accepted` or a work item to `done` is a person's act, and never the act of whoever did the work.
 
+## Reviewing proposals
+
+Proposals wait in `ledger/proposals/` until a person reviews them. The inbox is built from a spec that is still a draft (SPEC-0015), so treat it as a preview.
+
+```sh
+brain proposals                 # list what is waiting, oldest first
+brain proposal FACT-0001-1      # show exactly what one would change
+brain approve FACT-0001-1       # a person only: runs the gates, then writes the record
+brain reject FACT-0001-1 --reason "..."   # a person only: changes no record
+```
+
+- `brain proposals` and `brain proposal` only read. Each line shows who the proposal says it is from; that label is what the sender wrote, not proof of who they are.
+- `brain approve` works out the result first and writes nothing if a gate or the schema refuses it. A proposal older than the record it changes is marked `STALE` and needs `--stale-ok`.
+- Approve and reject print the diff and ask you to type the target id. They refuse to run when standard input is not a terminal. That question is a speed bump, not a lock: the command line cannot tell a person from an agent, so the rule that agents never run these two commands is also written into `AGENTS.md` and the plugin prompts.
+- Every reviewed proposal moves to `ledger/proposals/archive/` with the outcome, who and when. The archive is the trail: it is never edited, and its ids and numbers are never reused.
+
+The same list, diff, approve and reject are in the workspace under Proposals (`brain app`).
+
 ## Everyday commands
 
 ```sh

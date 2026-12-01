@@ -3,6 +3,14 @@ import { readFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import {
+  acceptProposed,
+  approveProposal,
+  diffProposal,
+  isProposalName,
+  listProposals,
+  listProposedInPlace,
+  rejectProposal,
+  rejectProposed,
   activateWorkItem,
   agendaFor,
   captureItem,
@@ -214,7 +222,29 @@ export async function startWorkspace(options: WorkspaceOptions): Promise<Workspa
       if (path === '/api/state') {
         const ledger = await loadLedger(options.root);
         const person = await personFor(ledger, url.searchParams.get('as') ?? undefined);
-        json(res, 200, workspaceState(ledger, person, todayFor()));
+        const waiting = await listProposals(ledger, todayFor());
+        json(res, 200, {
+          ...(workspaceState(ledger, person, todayFor()) as Record<string, unknown>),
+          proposalsWaiting: waiting.length + listProposedInPlace(ledger, todayFor()).length,
+        });
+        return;
+      }
+      // The proposal inbox (SPEC-0015, REQ-243). Proposal text is data; the page escapes it.
+      if (path === '/api/proposals') {
+        const ledger = await loadLedger(options.root);
+        json(res, 200, {
+          proposals: await listProposals(ledger, todayFor()),
+          inPlace: listProposedInPlace(ledger, todayFor()),
+        });
+        return;
+      }
+      const prop = /^\/api\/proposal\/([^/]+)$/.exec(path);
+      if (prop?.[1] !== undefined) {
+        const name = prop[1];
+        // Only <ID>-<n> is read; nothing else reaches the file system.
+        if (!isProposalName(name)) throw new HttpError(400, 'a proposal name looks like WI-0008-1');
+        const ledger = await loadLedger(options.root);
+        json(res, 200, await diffProposal(ledger, name, { today: todayFor(), body: true }));
         return;
       }
       const rec = /^\/api\/record\/([A-Z]+-\d{4,})$/.exec(path);
@@ -324,6 +354,40 @@ export async function startWorkspace(options: WorkspaceOptions): Promise<Workspa
       case 'stop':
         written = await stopRecord(options.root, needId(), str(body, 'reason') ?? '', ops);
         break;
+      case 'approve':
+      case 'reject': {
+        const who = await personFor(ledger, str(body, 'as'));
+        if (id !== undefined) {
+          // A work item proposed in place (REQ-238).
+          written =
+            action[1] === 'approve'
+              ? await acceptProposed(options.root, id, who, ops)
+              : await rejectProposed(options.root, id, who, str(body, 'reason') ?? '', ops);
+          break;
+        }
+        const name = str(body, 'name') ?? '';
+        if (!isProposalName(name)) throw new HttpError(400, 'name must look like WI-0008-1');
+        const digest = str(body, 'digest');
+        if (action[1] === 'approve' && digest === undefined) {
+          throw new HttpError(400, 'approve needs the digest of the diff on screen');
+        }
+        const reviewed =
+          action[1] === 'approve'
+            ? await approveProposal(options.root, name, who, {
+                ...ops,
+                ...(digest !== undefined ? { digest } : {}),
+                ...(body.allow_stale === true ? { allowStale: true } : {}),
+              })
+            : await rejectProposal(options.root, name, who, str(body, 'reason') ?? '', ops);
+        json(res, 200, {
+          ok: true,
+          id: reviewed.target,
+          outcome: reviewed.outcome,
+          archived: reviewed.archived,
+          ...(reviewed.written !== undefined ? { file: reviewed.written } : {}),
+        });
+        return;
+      }
       case 'routine-done':
         written = await completeRoutine(options.root, needId(), str(body, 'note') ?? '', ops);
         break;
