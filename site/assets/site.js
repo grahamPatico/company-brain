@@ -1,11 +1,20 @@
-// Site script for the Headway landing page and the guides (SPEC-0012 REQ-177, SPEC-0014 REQ-210).
+// Site script for the Headway landing page and the guides (SPEC-0012 REQ-177, SPEC-0014 REQ-210, REQ-224).
 // Only the theme switch. The page is complete without it: with scripts off the
-// theme follows the system setting and the switch stays hidden.
+// theme follows the system setting and the switch stays hidden, and industrial
+// is never applied. The landing page (html.hw) cycles system, light, dark,
+// industrial; the guides have no industrial look, so they cycle the first three
+// and show the system theme while industrial is the stored choice.
 (function () {
   var KEY = 'company-brain-theme';
   var root = document.documentElement;
-  var order = ['system', 'light', 'dark'];
-  var labels = { system: 'Theme: system', light: 'Theme: light', dark: 'Theme: dark' };
+  var industrial = root.classList.contains('hw');
+  var order = industrial ? ['system', 'light', 'dark', 'industrial'] : ['system', 'light', 'dark'];
+  var labels = {
+    system: 'Theme: system',
+    light: 'Theme: light',
+    dark: 'Theme: dark',
+    industrial: 'Theme: industrial',
+  };
 
   function read() {
     try {

@@ -1,5 +1,6 @@
 /*
-  Headway landing page stylesheet (SPEC-0014, REQ-206 to REQ-210).
+  Headway landing page stylesheet (SPEC-0014, REQ-206 to REQ-210, and the
+  industrial theme and factory floor of REQ-224 to REQ-229).
   Only site/index.html uses this file; the guides keep assets/site.css.
   Dark is the base. Light applies when the system asks for it
   (prefers-color-scheme: light) or when the theme switch sets data-theme.
@@ -674,10 +675,21 @@ html.hw {
   gap: 48px;
 }
 
-@media (min-width: 1000px) {
+/* The text sits beside the factory floor once the floor has room for 11px labels
+   (REQ-228, REQ-229); below that the floor comes under the text. The terminal
+   frame runs the full width under both. */
+@media (min-width: 1100px) {
   .hero-grid {
-    grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) minmax(548px, 1.22fr);
     align-items: center;
+  }
+
+  .hero-panel {
+    grid-column: 1 / -1;
+  }
+
+  .hero h1 {
+    font-size: clamp(2.6rem, 4.4vw, 4rem);
   }
 }
 
@@ -1657,6 +1669,800 @@ html.hw {
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+/* ---------- the factory floor (SPEC-0014 REQ-227 to REQ-229) ---------- */
+
+/*
+  One inline SVG, drawn for this page. Every color comes from a token below, so
+  the floor follows the theme. It is drawn to look its best in industrial.
+  Motion is CSS only and lives in the reduced-motion media query further down;
+  without it every crate rests where it can be seen.
+*/
+
+:root.hw {
+  --ff-floor: #0f0f0f;
+  --ff-grid: #1c1c1c;
+  --ff-walk: #262626;
+  --ff-roof: #171717;
+  --ff-edge: #3a3a3a;
+  --ff-shadow: rgb(0 0 0 / 0.45);
+  --ff-detail: #262626;
+  --ff-detail-2: #333333;
+  --ff-ink: #5a5a5a;
+  --ff-glass: #141c26;
+  --ff-sheet: #d4d4d4;
+  --ff-belt: #141414;
+  --ff-belt-edge: #2e2e2e;
+  --ff-chev: #3f3f3f;
+  --ff-crate: #2a2a2a;
+  --ff-crate-edge: #6a6a6a;
+  --ff-crate-tag: #0a0a0a;
+  --ff-crate-fg: #ededed;
+  --ff-plate: #0a0a0a;
+  --ff-plate-edge: #3a3a3a;
+  --ff-label: #ededed;
+  --ff-accent: #a1a1a1;
+  --ff-hz-a: #a1a1a1;
+  --ff-hz-b: #0a0a0a;
+  --ff-person: #ededed;
+}
+
+@media (prefers-color-scheme: light) {
+  :root.hw:not([data-theme='dark']) {
+    --ff-floor: #f3f3f3;
+    --ff-grid: #e4e4e4;
+    --ff-walk: #d4d4d4;
+    --ff-roof: #ffffff;
+    --ff-edge: #a3a3a3;
+    --ff-shadow: rgb(0 0 0 / 0.08);
+    --ff-detail: #ececec;
+    --ff-detail-2: #dcdcdc;
+    --ff-ink: #8a8a8a;
+    --ff-glass: #e6eef7;
+    --ff-sheet: #ffffff;
+    --ff-belt: #e2e2e2;
+    --ff-belt-edge: #c4c4c4;
+    --ff-chev: #a8a8a8;
+    --ff-crate: #f5f5f5;
+    --ff-crate-edge: #6b6b6b;
+    --ff-crate-tag: #ffffff;
+    --ff-crate-fg: #111111;
+    --ff-plate: #fafafa;
+    --ff-plate-edge: #a3a3a3;
+    --ff-label: #111111;
+    --ff-accent: #5c5c5c;
+    --ff-hz-a: #5c5c5c;
+    --ff-hz-b: #fafafa;
+    --ff-person: #111111;
+  }
+}
+
+:root.hw[data-theme='light'] {
+  --ff-floor: #f3f3f3;
+  --ff-grid: #e4e4e4;
+  --ff-walk: #d4d4d4;
+  --ff-roof: #ffffff;
+  --ff-edge: #a3a3a3;
+  --ff-shadow: rgb(0 0 0 / 0.08);
+  --ff-detail: #ececec;
+  --ff-detail-2: #dcdcdc;
+  --ff-ink: #8a8a8a;
+  --ff-glass: #e6eef7;
+  --ff-sheet: #ffffff;
+  --ff-belt: #e2e2e2;
+  --ff-belt-edge: #c4c4c4;
+  --ff-chev: #a8a8a8;
+  --ff-crate: #f5f5f5;
+  --ff-crate-edge: #6b6b6b;
+  --ff-crate-tag: #ffffff;
+  --ff-crate-fg: #111111;
+  --ff-plate: #fafafa;
+  --ff-plate-edge: #a3a3a3;
+  --ff-label: #111111;
+  --ff-accent: #5c5c5c;
+  --ff-hz-a: #5c5c5c;
+  --ff-hz-b: #fafafa;
+  --ff-person: #111111;
+}
+
+.ff {
+  margin: 0;
+  min-width: 0;
+}
+
+.ff-frame {
+  position: relative;
+  border: 1px solid var(--hw-line-strong);
+  border-radius: var(--hw-radius);
+  background: var(--ff-floor);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+
+/* Below 1100px the floor sits under the text, at most this wide, centered. */
+@media (max-width: 1099px) {
+  .ff {
+    max-width: 760px;
+    width: 100%;
+    margin: 0 auto;
+  }
+}
+
+/* Under 600px the floor runs edge to edge and pans inside its own frame. */
+@media (max-width: 599px) {
+  .ff {
+    margin: 0 calc(-1 * var(--hw-pad));
+    width: auto;
+  }
+
+  .ff-frame {
+    border-right: 0;
+    border-left: 0;
+    border-radius: 0;
+  }
+
+  .ff-cap {
+    padding: 0 var(--hw-pad);
+  }
+}
+
+/* 548px keeps 13-unit labels at 11 CSS pixels or more (REQ-229). */
+.ff-svg {
+  display: block;
+  width: 100%;
+  min-width: 548px;
+  height: auto;
+}
+
+.hw .ff-svg {
+  max-width: none;
+}
+
+.ff-cap {
+  margin-top: 12px;
+  color: var(--hw-fg-2);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.ff-hint {
+  display: block;
+  margin-top: 4px;
+  font-family: var(--hw-mono);
+  font-size: 0.75rem;
+}
+
+@media (min-width: 600px) {
+  .ff-hint {
+    display: none;
+  }
+}
+
+.ff-svg text {
+  font-family: var(--hw-mono);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.ff-floor {
+  fill: var(--ff-floor);
+}
+
+.ff-grid {
+  fill: none;
+  stroke: var(--ff-grid);
+  stroke-width: 1;
+}
+
+.ff-walk {
+  fill: none;
+  stroke: var(--ff-walk);
+  stroke-width: 1.5;
+  stroke-dasharray: 10 8;
+}
+
+.ff-plate {
+  fill: var(--ff-plate);
+  stroke: var(--ff-plate-edge);
+  stroke-width: 1.5;
+}
+
+.ff-label {
+  fill: var(--ff-label);
+}
+
+.ff-refused {
+  fill: var(--hw-red);
+}
+
+.ff-belt {
+  fill: var(--ff-belt);
+  stroke: var(--ff-belt-edge);
+  stroke-width: 1.5;
+}
+
+.ff-chev {
+  fill: none;
+  stroke: var(--ff-chev);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.ff-corner {
+  fill: var(--ff-belt);
+  stroke: var(--ff-belt-edge);
+  stroke-width: 1.5;
+}
+
+.ff-turn {
+  fill: none;
+  stroke: var(--ff-chev);
+  stroke-width: 2;
+  stroke-dasharray: 4 4;
+}
+
+.ff-hz-a {
+  fill: var(--ff-hz-a);
+}
+
+.ff-hz-b {
+  fill: var(--ff-hz-b);
+}
+
+.ff-bin {
+  fill: var(--ff-roof);
+  stroke: var(--ff-edge);
+  stroke-width: 2;
+}
+
+.ff-bin-in {
+  fill: var(--ff-belt);
+}
+
+.ff-box {
+  fill: var(--ff-crate);
+  stroke: var(--ff-crate-edge);
+  stroke-width: 1.5;
+}
+
+.ff-strap {
+  stroke: var(--ff-crate-edge);
+  stroke-width: 1;
+}
+
+.ff-tag {
+  fill: var(--ff-crate-tag);
+}
+
+.ff-svg .ff-crate-t {
+  fill: var(--ff-crate-fg);
+  font-weight: 700;
+}
+
+.ff-shadow {
+  fill: var(--ff-shadow);
+}
+
+.ff-roof {
+  fill: var(--ff-roof);
+  stroke: var(--ff-edge);
+  stroke-width: 2;
+}
+
+.ff-rivet {
+  fill: var(--ff-edge);
+}
+
+.ff-glass {
+  fill: var(--ff-glass);
+  stroke: var(--ff-edge);
+}
+
+.ff-sheet {
+  fill: var(--ff-sheet);
+  stroke: var(--ff-edge);
+  stroke-width: 1;
+}
+
+.ff-ink {
+  fill: none;
+  stroke: var(--ff-ink);
+  stroke-width: 1.5;
+}
+
+.ff-tool {
+  fill: var(--ff-accent);
+}
+
+.ff-tool-s {
+  fill: none;
+  stroke: var(--ff-accent);
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+
+.ff-drawer {
+  fill: var(--ff-detail);
+  stroke: var(--ff-edge);
+}
+
+.ff-drawer--open {
+  fill: var(--ff-detail-2);
+  stroke: var(--ff-accent);
+  stroke-width: 1.5;
+}
+
+.ff-handle {
+  stroke: var(--ff-accent);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+}
+
+.ff-fan-ring {
+  fill: var(--ff-detail);
+  stroke: var(--ff-edge);
+  stroke-width: 1.5;
+}
+
+.ff-blade {
+  fill: var(--ff-ink);
+}
+
+.ff-hub {
+  fill: var(--ff-accent);
+}
+
+.ff-vent {
+  fill: var(--ff-detail);
+  stroke: var(--ff-edge);
+}
+
+.ff-bench {
+  fill: var(--ff-detail);
+  stroke: var(--ff-edge);
+}
+
+.ff-glassring {
+  fill: var(--ff-glass);
+  stroke: var(--ff-accent);
+  stroke-width: 3;
+}
+
+.ff-gauge {
+  fill: var(--ff-plate);
+  stroke: var(--ff-edge);
+  stroke-width: 1.5;
+}
+
+.ff-needle {
+  stroke: var(--ff-accent);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.ff-inbox {
+  fill: none;
+  stroke: var(--hw-amber);
+  stroke-width: 1.5;
+  stroke-dasharray: 3 3;
+}
+
+.ff-chair {
+  fill: var(--ff-detail-2);
+}
+
+.ff-body {
+  fill: var(--ff-ink);
+}
+
+.ff-head {
+  fill: var(--ff-person);
+}
+
+.ff-roller {
+  fill: var(--ff-detail-2);
+  stroke: var(--ff-edge);
+}
+
+.ff-bubble {
+  fill: var(--ff-plate);
+  stroke: var(--ff-accent);
+  stroke-width: 1.5;
+}
+
+.ff-gid {
+  fill: var(--ff-label);
+}
+
+.ff-lamp {
+  fill: var(--hw-green);
+}
+
+.ff-lamp--red {
+  fill: var(--hw-red);
+}
+
+/* A planned building's lamp is off: an empty ring, never lit. */
+.ff-lamp--off {
+  fill: none;
+  stroke: var(--ff-ink);
+  stroke-width: 1.5;
+}
+
+.ff-pill rect {
+  fill: var(--ff-plate);
+  stroke: var(--hw-amber);
+  stroke-width: 1.5;
+}
+
+.ff-pill circle {
+  fill: none;
+  stroke: var(--hw-amber);
+  stroke-width: 1.5;
+  stroke-dasharray: 2 2;
+}
+
+.ff-svg .ff-pill text {
+  fill: var(--hw-amber);
+  letter-spacing: 0.04em;
+}
+
+.ff-post {
+  fill: var(--ff-edge);
+}
+
+.ff-arm {
+  fill: var(--ff-accent);
+  stroke: var(--ff-plate);
+  stroke-width: 1;
+}
+
+/* ---------- the industrial theme (SPEC-0014 REQ-224 to REQ-226) ---------- */
+
+/*
+  Reached only through the theme switch; never the default. Steel and concrete
+  greys, with safety yellow and orange for actions, labels and edges. Yellow and
+  orange never carry status: the signal colors keep their meaning and a word.
+  Contrast, computed with the WCAG 2.2 formula (text on canvas / on surface):
+    #ECE8DF text           13.8 / 12.0
+    #A9A59C secondary       6.9 / 6.0
+    #22C55E green           7.4 / 6.4
+    #F59E0B amber           7.9 / 6.8
+    #FF6B6B red             6.1 / 5.3
+    #FFC400 yellow         10.6 / 9.2
+    #1B1D1F on #FFC400     10.6 (primary button)
+    #1B1D1F on #FFB366      9.6 (crate label, on its tag)
+*/
+:root.hw[data-theme='industrial'] {
+  color-scheme: dark;
+  --hw-canvas: #1b1d1f;
+  --hw-surface: #26292c;
+  --hw-line: #3a3e42;
+  --hw-line-strong: #555a60;
+  --hw-fg: #ece8df;
+  --hw-fg-2: #a9a59c;
+  --hw-dot: #2a2d31;
+  --hw-btn-bg: #ffc400;
+  --hw-btn-fg: #1b1d1f;
+  --hw-focus: #ffc400;
+  --hw-green: #22c55e;
+  --hw-amber: #f59e0b;
+  --hw-red: #ff6b6b;
+  --hw-green-tint: rgb(34 197 94 / 0.12);
+  --hw-amber-tint: rgb(245 158 11 / 0.12);
+  --hw-red-tint: rgb(255 107 107 / 0.12);
+  --hw-yellow: #ffc400;
+  --hw-orange: #ff8a1f;
+  --hw-rivet: #6b7178;
+
+  --ff-floor: #202326;
+  --ff-grid: #2b2f33;
+  --ff-walk: #6b5a1c;
+  --ff-roof: #33373b;
+  --ff-edge: #5a6067;
+  --ff-shadow: rgb(0 0 0 / 0.4);
+  --ff-detail: #2a2d31;
+  --ff-detail-2: #41464c;
+  --ff-ink: #7d848b;
+  --ff-glass: #1d3346;
+  --ff-sheet: #d9e6f2;
+  --ff-belt: #141618;
+  --ff-belt-edge: #4a4f55;
+  --ff-chev: #8a7420;
+  --ff-crate: #ff8a1f;
+  --ff-crate-edge: #b35a0c;
+  --ff-crate-tag: #ffb366;
+  --ff-crate-fg: #1b1d1f;
+  --ff-plate: #1b1d1f;
+  --ff-plate-edge: #ffc400;
+  --ff-label: #ece8df;
+  --ff-accent: #ffc400;
+  --ff-hz-a: #ffc400;
+  --ff-hz-b: #1b1d1f;
+  --ff-person: #ece8df;
+}
+
+/* Wide-tracked uppercase labels, from the system monospace stack. No font file. */
+.hw[data-theme='industrial'] .tag,
+.hw[data-theme='industrial'] .pill,
+.hw[data-theme='industrial'] .term-bar,
+.hw[data-theme='industrial'] .readout li {
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+}
+
+.hw[data-theme='industrial'] .ff-bname {
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.hw[data-theme='industrial'] .wordmark .signal-fill {
+  fill: var(--hw-yellow);
+}
+
+/* A blueprint tile grid in place of the dot field. */
+.hw[data-theme='industrial'] .dots {
+  background-image:
+    linear-gradient(var(--hw-dot) 1px, transparent 1px),
+    linear-gradient(90deg, var(--hw-dot) 1px, transparent 1px);
+  background-size: 32px 32px;
+  background-position: -1px -1px;
+}
+
+/* Rivets in place of the + registration marks. */
+@media (min-width: 720px) {
+  .hw[data-theme='industrial'] .band > .frame::before,
+  .hw[data-theme='industrial'] .band > .frame::after {
+    top: -5px;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--hw-rivet);
+    box-shadow: inset 0 -2px 0 rgb(0 0 0 / 0.35);
+  }
+
+  .hw[data-theme='industrial'] .band > .frame::before {
+    left: -5px;
+  }
+
+  .hw[data-theme='industrial'] .band > .frame::after {
+    right: -5px;
+  }
+}
+
+/* Riveted panel edges: a 2px border and a rivet in each corner. */
+.hw[data-theme='industrial'] .term,
+.hw[data-theme='industrial'] .window,
+.hw[data-theme='industrial'] .form-panel,
+.hw[data-theme='industrial'] .ff-frame {
+  border-width: 2px;
+  border-color: var(--hw-line-strong);
+  border-radius: 2px;
+  background-image:
+    radial-gradient(circle, var(--hw-rivet) 2.5px, transparent 3px),
+    radial-gradient(circle, var(--hw-rivet) 2.5px, transparent 3px),
+    radial-gradient(circle, var(--hw-rivet) 2.5px, transparent 3px),
+    radial-gradient(circle, var(--hw-rivet) 2.5px, transparent 3px);
+  background-size: 12px 12px;
+  background-position:
+    top 2px left 2px,
+    top 2px right 2px,
+    bottom 2px left 2px,
+    bottom 2px right 2px;
+  background-repeat: no-repeat;
+}
+
+.hw[data-theme='industrial'] .ff-frame {
+  border-color: var(--hw-yellow);
+}
+
+/* Hazard stripes, in three places only and never behind text: the reject chute
+   in the picture, the top edge of the hero, and the divider above the footer. */
+.hw[data-theme='industrial'] .hero {
+  position: relative;
+  border-top: 0;
+}
+
+.hw[data-theme='industrial'] .hero::before,
+.hw[data-theme='industrial'] .foot::before {
+  content: '';
+  display: block;
+  height: 8px;
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--hw-yellow) 0 10px,
+    var(--hw-canvas) 10px 20px
+  );
+}
+
+.hw[data-theme='industrial'] .foot {
+  border-top: 0;
+}
+
+.hw[data-theme='industrial'] .btn--primary:hover {
+  background: var(--hw-orange);
+  border-color: var(--hw-orange);
+}
+
+.hw[data-theme='industrial'] .star:hover svg {
+  fill: var(--hw-yellow);
+}
+
+/* ---------- factory floor motion ---------- */
+
+/* Only when the system allows motion. Nothing flashes more than once a second. */
+@media (prefers-reduced-motion: no-preference) {
+  .ff-tread {
+    animation: ff-tread 0.36s linear infinite;
+  }
+
+  .ff-tread--r {
+    --tx: 16px;
+    --ty: 0px;
+  }
+
+  .ff-tread--l {
+    --tx: -16px;
+    --ty: 0px;
+  }
+
+  .ff-tread--d {
+    --tx: 0px;
+    --ty: 16px;
+  }
+
+  .ff-tread--u {
+    --tx: 0px;
+    --ty: -16px;
+  }
+
+  .ff-ride {
+    animation: ff-ride var(--dur) linear var(--delay) infinite both;
+  }
+
+  .ff-ride--turn {
+    animation-name: ff-turn;
+  }
+
+  .ff-ride--two {
+    animation-name: ff-two;
+  }
+
+  .ff-ride--reject {
+    animation-name: ff-reject;
+  }
+
+  .ff-fan {
+    animation: ff-spin 5s linear infinite;
+  }
+
+  .ff-blink {
+    animation: ff-blink 2.4s ease-in-out infinite;
+  }
+
+  .ff-bldg--shop .ff-blink {
+    animation-delay: -0.8s;
+  }
+
+  .ff-bldg--ver .ff-blink {
+    animation-delay: -1.6s;
+  }
+
+  .ff-lamp--red {
+    animation: ff-blink 1.5s ease-in-out -0.4s infinite;
+  }
+
+  .ff-barrier {
+    animation: ff-barrier var(--dur) ease-in-out var(--delay) infinite;
+  }
+
+  @keyframes ff-tread {
+    from {
+      transform: translate(0, 0);
+    }
+
+    to {
+      transform: translate(var(--tx), var(--ty));
+    }
+  }
+
+  @keyframes ff-ride {
+    from {
+      transform: translate(var(--x0), var(--y0));
+    }
+
+    to {
+      transform: translate(var(--x1), var(--y1));
+    }
+  }
+
+  @keyframes ff-turn {
+    from {
+      transform: translate(var(--x0), var(--y0));
+    }
+
+    56% {
+      transform: translate(var(--xm), var(--ym));
+    }
+
+    to {
+      transform: translate(var(--x1), var(--y1));
+    }
+  }
+
+  @keyframes ff-two {
+    from {
+      transform: translate(var(--x0), var(--y0));
+    }
+
+    31% {
+      transform: translate(var(--xm), var(--ym));
+    }
+
+    69% {
+      transform: translate(var(--xn), var(--yn));
+    }
+
+    to {
+      transform: translate(var(--x1), var(--y1));
+    }
+  }
+
+  /* The refused crate leaves the gate, rides up the chute and drops in the bin. */
+  @keyframes ff-reject {
+    0%,
+    30% {
+      transform: translate(var(--x0), var(--y0));
+      opacity: 1;
+    }
+
+    85% {
+      transform: translate(var(--x1), var(--y1));
+      opacity: 1;
+    }
+
+    100% {
+      transform: translate(var(--x1), var(--y1));
+      opacity: 0;
+    }
+  }
+
+  @keyframes ff-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  @keyframes ff-blink {
+    0%,
+    100% {
+      opacity: 1;
+    }
+
+    50% {
+      opacity: 0.3;
+    }
+  }
+
+  /* The barrier swings open while the passed crate goes through, then closes. */
+  @keyframes ff-barrier {
+    0%,
+    16% {
+      transform: rotate(0deg);
+    }
+
+    24%,
+    54% {
+      transform: rotate(-80deg);
+    }
+
+    62%,
+    100% {
+      transform: rotate(0deg);
+    }
+  }
 }
 
 /* ---------- print and motion ---------- */

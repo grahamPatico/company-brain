@@ -472,6 +472,229 @@ describe('the Headway landing page (SPEC-0014)', () => {
 });
 
 // ---------------------------------------------------------------------------
+// The industrial theme and the factory floor (SPEC-0014 REQ-224 to REQ-229).
+// ---------------------------------------------------------------------------
+
+const siteJs = readFileSync(join(repo, 'site/assets/site.js'), 'utf8');
+const BUILDINGS = [
+  'File Cabinet',
+  'Spec Drafting Room',
+  'Gate Checkpoint',
+  'Agent Workshop',
+  'Verifier Bench',
+  'Review Desk',
+  'Blog Press',
+  'Customer Service Office',
+];
+const PLANNED_BUILDINGS = {
+  blog: 'Blog Press',
+  cso: 'Customer Service Office',
+  rev: 'Review Desk',
+};
+
+/** The factory floor picture: the one svg in the hero with role="img". */
+function factory(): string {
+  return /<svg\b[^>]*class="ff-svg"[\s\S]*?<\/svg>\s*<\/div>/.exec(section('hero'))?.[0] ?? '';
+}
+
+/** One building's group in the picture. */
+function building(key: string): string {
+  const svg = factory();
+  const start = svg.indexOf(`<g class="ff-bldg ff-bldg--${key}">`);
+  if (start === -1) throw new Error(`no building ${key}`);
+  const next = svg.indexOf('<g class="ff-bldg ', start + 1);
+  return svg.slice(start, next === -1 ? svg.indexOf('ff-barrier-wrap', start) : next);
+}
+
+/** The body of the first rule whose selector matches exactly. */
+function rule(selector: string): string {
+  const i = css.indexOf(`${selector} {`);
+  if (i === -1) throw new Error(`no rule ${selector}`);
+  return css.slice(i, css.indexOf('}', i));
+}
+
+/** The css with every reduced-motion no-preference block removed (braces matched). */
+function outsideMotionQuery(text: string): string {
+  const open = '@media (prefers-reduced-motion: no-preference) {';
+  let out = '';
+  let at = 0;
+  for (;;) {
+    const i = text.indexOf(open, at);
+    if (i === -1) return out + text.slice(at);
+    out += text.slice(at, i);
+    let depth = 0;
+    let j = i + open.length - 1;
+    for (; j < text.length; j++) {
+      if (text[j] === '{') depth++;
+      else if (text[j] === '}' && --depth === 0) break;
+    }
+    at = j + 1;
+  }
+}
+
+/** WCAG 2.2 contrast ratio of two #rrggbb colors. */
+function contrast(a: string, b: string): number {
+  const lum = (hex: string): number => {
+    const [r, g, bl] = [1, 3, 5].map((i) => {
+      const v = parseInt(hex.slice(i, i + 2), 16) / 255;
+      return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * (r ?? 0) + 0.7152 * (g ?? 0) + 0.0722 * (bl ?? 0);
+  };
+  const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+  return ((hi ?? 0) + 0.05) / ((lo ?? 0) + 0.05);
+}
+
+describe('the industrial theme and the factory floor (SPEC-0014)', () => {
+  const industrial = rule(":root.hw[data-theme='industrial']");
+  const token = (name: string): string =>
+    new RegExp(`--${name}:\\s*(#[0-9a-f]{6})`, 'i').exec(industrial)?.[1]?.toLowerCase() ?? '';
+
+  it('REQ-224 the switch has four choices in order, the same storage key, and industrial only on the landing page', () => {
+    expect(siteJs).toContain("['system', 'light', 'dark', 'industrial']");
+    expect(siteJs).toContain("industrial: 'Theme: industrial'");
+    expect(siteJs).toContain("var KEY = 'company-brain-theme'");
+    expect(siteJs).toContain("root.setAttribute('data-theme', v)");
+    // Only the landing page (html.hw) offers industrial; the guides cycle three.
+    expect(siteJs).toContain("root.classList.contains('hw')");
+    expect(siteJs).toContain(": ['system', 'light', 'dark']");
+    // Nothing is sent anywhere, and scripts off leaves the switch hidden and no theme set.
+    expect(siteJs).not.toMatch(/fetch\(|XMLHttpRequest|sendBeacon/);
+    expect(html).toMatch(/<html lang="en" class="hw">/);
+    expect(html).toMatch(/<button\b[^>]*data-theme-toggle[^>]*hidden/);
+    expect(html).not.toMatch(/data-theme="industrial"/);
+  });
+
+  it('REQ-225 the industrial tokens are set and every text, pill, label and button pair meets AA', () => {
+    expect(token('hw-canvas')).toBe('#1b1d1f');
+    expect(token('hw-surface')).toBe('#26292c');
+    expect(token('hw-line')).toBe('#3a3e42');
+    expect(token('hw-fg')).toBe('#ece8df');
+    expect(token('hw-fg-2')).toBe('#a9a59c');
+    expect(token('hw-yellow')).toBe('#ffc400');
+    expect(token('hw-orange')).toBe('#ff8a1f');
+    expect(token('hw-red')).toBe('#ff6b6b');
+    const grounds = [token('hw-canvas'), token('hw-surface'), token('ff-plate')];
+    for (const fg of ['hw-fg', 'hw-fg-2', 'hw-green', 'hw-amber', 'hw-red', 'ff-label']) {
+      for (const bg of grounds)
+        expect(contrast(token(fg), bg), `${fg} on ${bg}`).toBeGreaterThanOrEqual(4.5);
+    }
+    expect(contrast(token('hw-btn-fg'), token('hw-btn-bg'))).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(token('ff-crate-fg'), token('ff-crate-tag'))).toBeGreaterThanOrEqual(4.5);
+    // Yellow and orange never stand for a status: no pill or lamp takes them.
+    for (const sel of [
+      '.pill--built',
+      '.pill--partly',
+      '.pill--planned',
+      '.readout-lamp',
+      '.ff-lamp',
+    ]) {
+      expect(rule(sel), sel).not.toMatch(/--hw-(yellow|orange)/);
+    }
+  });
+
+  it('REQ-226 industrial motifs: three hazard stripes at most, rivets, tracked labels and a tile grid', () => {
+    const stripes =
+      (css.match(/repeating-linear-gradient\(/g) ?? []).length +
+      (factory().match(/url\(#ff-hazard\)/g) ?? []).length / 2;
+    expect(stripes).toBeLessThanOrEqual(3);
+    expect(css).toMatch(
+      /\.hw\[data-theme='industrial'\] \.hero::before,\s*\.hw\[data-theme='industrial'\] \.foot::before/,
+    );
+    expect(css).toMatch(/\.hw\[data-theme='industrial'\] \.dots \{[^}]*background-size: 32px 32px/);
+    expect(css).toMatch(
+      /\.hw\[data-theme='industrial'\] \.band > \.frame::before[\s\S]*?border-radius: 50%/,
+    );
+    expect(css).toMatch(/\.hw\[data-theme='industrial'\] \.tag,[\s\S]*?letter-spacing: 0\.12em/);
+    expect(css).not.toMatch(/@font-face/i);
+  });
+
+  it('REQ-227 the hero picture labels the eight buildings, the four crates and the reject chute in real text', () => {
+    const svg = factory();
+    expect(svg).not.toBe('');
+    const texts = [...svg.matchAll(/<text\b[^>]*>([\s\S]*?)<\/text>/g)].map((m) =>
+      words(m[1] ?? ''),
+    );
+    const all = texts.join(' ');
+    for (const name of BUILDINGS) {
+      const [first, ...rest] = name.split(' ');
+      // A long name may wrap onto a second text line; the words stay in order.
+      expect(all, name).toMatch(new RegExp(`${first}\\s+${rest.join('\\s+')}`));
+    }
+    for (const label of ['FACT', 'SPEC', 'WI', 'SURF']) expect(texts, label).toContain(label);
+    expect(all).toContain('G2 SPEC FIRST: REFUSED');
+    for (let g = 1; g <= 6; g++) expect(texts).toContain(`G${g}`);
+    // The Review Desk shows a person; no agent sits there.
+    expect(building('rev')).toMatch(/class="ff-head"/);
+    expect(building('rev')).not.toMatch(/agent/i);
+    // Drawn here: nothing loaded from a file or another host, and no game named.
+    expect(svg).not.toMatch(/<image\b|xlink:href|href="(?!#)/);
+    expect(words(html)).not.toMatch(/factorio|satisfactory|shapez|minecraft|simcity/i);
+  });
+
+  it('REQ-228 the hero keeps its h1, subhead, actions, star link and terminal, and planned buildings carry PLANNED', () => {
+    const hero = section('hero');
+    const h1 = /<h1[^>]*>([\s\S]*?)<\/h1>/.exec(hero)?.[1] ?? '';
+    expect(words(h1)).toBe('A company brain that keeps making headway.');
+    expect(words(hero)).toContain(
+      'keeps your goals, specs, facts and tasks as small text files in your own git, and checks six rules before any person or AI agent changes them. Docs stay true, projects stay in scope, and work gets finished.',
+    );
+    expect(words(hero)).toContain(
+      'For small teams who want AI agents to finish big projects, not just small tasks.',
+    );
+    expect(byClass('figure', 'term', hero).length).toBe(1);
+    expect(attrs('a', 'href', hero)).toContain(REPO);
+    // The text comes before the picture and never sits on it.
+    expect(hero.indexOf('<h1')).toBeLessThan(hero.indexOf('class="ff-svg"'));
+    for (const [key, name] of Object.entries(PLANNED_BUILDINGS)) {
+      expect(words(building(key)), name).toContain('PLANNED');
+    }
+    for (const key of ['spec', 'gate', 'shop', 'file', 'ver']) {
+      expect(words(building(key)), key).not.toContain('PLANNED');
+    }
+  });
+
+  it('REQ-229 the picture has role, title and desc, moves only under the motion query and fits at 360', () => {
+    const svg = factory();
+    const open = /<svg\b[^>]*class="ff-svg"[^>]*>/.exec(svg)?.[0] ?? '';
+    expect(open).toMatch(/role="img"/);
+    expect(open).toMatch(/aria-labelledby="ff-title ff-desc"/);
+    expect(svg).toMatch(/<title id="ff-title">[^<]+<\/title>/);
+    const desc = /<desc id="ff-desc">([\s\S]*?)<\/desc>/.exec(svg)?.[1] ?? '';
+    for (const part of [...BUILDINGS, 'REFUSED', 'a person, not an agent', 'PLANNED']) {
+      expect(words(desc), part).toContain(part);
+    }
+    // Motion is CSS only and only when the system allows it.
+    const rest = outsideMotionQuery(css);
+    expect(rest).not.toMatch(/@keyframes/);
+    expect(rest.replace(/animation:\s*none\s*!important/g, '')).not.toMatch(/animation(-name)?:/);
+    expect(css).toMatch(/@keyframes ff-ride/);
+    expect(html).not.toMatch(/<script\b(?![^>]*src="assets\/site\.js")/);
+    // With motion off every crate has a resting place on the floor.
+    const crates = [
+      ...svg.matchAll(/<g transform="translate\((\d+) (\d+)\)">\s*<g\s+class="ff-ride/g),
+    ];
+    expect(crates.length).toBeGreaterThanOrEqual(9);
+    for (const [, x, y] of crates) {
+      expect(Number(x)).toBeGreaterThan(0);
+      expect(Number(x)).toBeLessThan(640);
+      expect(Number(y)).toBeGreaterThan(0);
+      expect(Number(y)).toBeLessThan(590);
+    }
+    // Labels at 11 CSS pixels or more: 13 units in a 640 wide view, drawn at least 548px wide.
+    expect(open).toMatch(/viewBox="0 0 640 590"/);
+    expect(rule('.ff-svg text')).toMatch(/font-size: 13px/);
+    expect(rule('.ff-svg')).toMatch(/min-width: 548px/);
+    expect((13 * 548) / 640).toBeGreaterThanOrEqual(11);
+    // On a narrow screen it scrolls inside its own labelled, focusable frame.
+    expect(section('hero')).toMatch(
+      /<div\s+class="ff-frame"\s+tabindex="0"\s+role="region"\s+aria-label="[^"]+"/,
+    );
+    expect(rule('.ff-frame')).toMatch(/overflow-x: auto/);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // The guides builder, run as a separate process into temporary folders.
 // ---------------------------------------------------------------------------
 
