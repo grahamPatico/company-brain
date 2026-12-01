@@ -17,10 +17,11 @@ import {
   resolveOwner,
 } from './gates.js';
 import { nextId } from './ids.js';
-import { repeatReport } from './learning.js';
+import { repeatRateBetween, repeatReport, type RepeatRateWindow } from './learning.js';
 import { oneLine } from './operations.js';
 import { metricsSnapshot, type MetricsSnapshot } from './propagation.js';
 import { listProposedInPlace, type ProposalEntry, type ProposalKind } from './proposals.js';
+import { readRetroSection } from './retro.js';
 import { isIsoDate, type Miss, type Review, type WorkItem } from './schemas.js';
 import {
   checkerProof,
@@ -598,6 +599,30 @@ function numberLines(now: MetricsSnapshot, stored: readonly MetricsSnapshot[]): 
   return lines;
 }
 
+/** Agenda item 8 says this when no work item has a Retro section dated in the window (REQ-377). */
+export const RETRO_NOT_RUN_LINE = 'No retro proposal was written in this window.';
+
+/** The days in each window of the windowed repeat rate (SPEC-0021, REQ-371, REQ-378). */
+export const REPEAT_WINDOW_DAYS = 28;
+
+/** The last 28 days to today and the 28 days before them, as `repeatRateBetween` counts them. */
+export function repeatWindows(
+  ledger: Ledger,
+  today: string,
+): { last28: RepeatRateWindow; prior28: RepeatRateWindow } {
+  const from = addDays(today, -(REPEAT_WINDOW_DAYS - 1));
+  return {
+    last28: repeatRateBetween(ledger, from, today),
+    prior28: repeatRateBetween(ledger, addDays(from, -REPEAT_WINDOW_DAYS), addDays(from, -1)),
+  };
+}
+
+/** The last line of agenda item 7 (REQ-378). */
+export function windowedRepeatLine(ledger: Ledger, today: string): string {
+  const { last28, prior28 } = repeatWindows(ledger, today);
+  return `Repeat rate, last 28 days: ${String(last28.repeats)} of ${String(last28.misses)}; the 28 days before: ${String(prior28.repeats)} of ${String(prior28.misses)}.`;
+}
+
 /**
  * The weekly review page (REQ-276): front matter for a new review record with status prepared,
  * and a body with the eleven agenda headings in order, each filled from the ledger or `None.`.
@@ -641,6 +666,20 @@ export function reviewPage(
     (m) => m.data.status === 'open' && !newMisses.some((n) => n.id === m.id),
   );
   const chains = repeatReport(ledger).chains;
+
+  // SPEC-0021, REQ-377: retro proposals waiting, read from their Retro sections only.
+  const retro = ledger.records.filter(isWorkItem).flatMap((r) => {
+    const read = readRetroSection(r.body);
+    return read?.ok === true ? [{ record: r, read }] : [];
+  });
+  const retroLines = retro
+    .filter(({ record }) => record.data.status === 'proposed')
+    .sort((a, b) => byId(a.record, b.record))
+    .map(
+      ({ record, read }) =>
+        `Retro: ${record.id} ${oneLine(record.data.title)} (${read.key}; evidence ${read.evidence.join(', ')})`,
+    );
+  const retroRan = retro.some(({ read }) => inWindow(read.date));
 
   const items: string[][] = [
     // 1. Closed this week
@@ -697,9 +736,12 @@ export function reviewPage(
         (c) =>
           `Repeats: ${c.root} ${String(c.length)} times, latest ${c.latest} (${c.ids.join(', ')})`,
       ),
+      windowedRepeatLine(ledger, today),
     ]),
     // 8. Proposals and proposed rule changes
     bullets([
+      ...retroLines,
+      ...(retroRan ? [] : [RETRO_NOT_RUN_LINE]),
       ...proposalLines(digest.proposals),
       ...misses
         .filter((m) => m.data.status === 'open' && m.data.rule_change !== undefined)

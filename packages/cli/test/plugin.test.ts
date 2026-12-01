@@ -6,7 +6,13 @@ import { parse as parseYaml } from 'yaml';
 
 const plugin = fileURLToPath(new URL('../../../plugins/company-brain/', import.meta.url));
 
-const SKILLS = ['brain-catch-up', 'brain-orchestrate', 'brain-plan-project', 'brain-propose'];
+const SKILLS = [
+  'brain-catch-up',
+  'brain-orchestrate',
+  'brain-plan-project',
+  'brain-propose',
+  'brain-retro',
+];
 const AGENTS = ['orchestrator', 'researcher', 'step-worker', 'verifier'];
 
 function frontMatter(file: string): { data: Record<string, unknown>; body: string } {
@@ -58,7 +64,7 @@ describe('the Claude Code plugin', () => {
     expect(existsSync(join(root, 'plugins/company-brain/.claude-plugin/plugin.json'))).toBe(true);
   });
 
-  it('REQ-172 has four skills with valid front matter and short bodies', () => {
+  it('REQ-172 REQ-380 has its skills (four, plus brain-retro) with valid front matter and short bodies', () => {
     expect(readdirSync(join(plugin, 'skills')).sort()).toEqual(SKILLS);
     for (const skill of SKILLS) {
       const file = join(plugin, 'skills', skill, 'SKILL.md');
@@ -125,5 +131,43 @@ describe('the Claude Code plugin', () => {
     expect(orchestrator).toMatch(/objective, the output format, the tools and the boundaries/);
     const skill = readFileSync(join(plugin, 'skills/brain-orchestrate/SKILL.md'), 'utf8');
     expect(skill).toMatch(/unchanged/);
+  });
+
+  it('REQ-380 the brain-retro skill runs brain retro and drafts through ledger_propose', () => {
+    const file = join(plugin, 'skills/brain-retro/SKILL.md');
+    const { data, body } = frontMatter(file);
+    expect(data.name).toBe('brain-retro');
+    expect(typeof data.description).toBe('string');
+    for (const re of [
+      /`brain retro --dry-run`/,
+      /run `brain retro`/,
+      /evidence record/,
+      /`ledger_propose`/,
+      /author label `retro skill`/,
+      /`## Draft` section added below it/,
+      /copied unchanged/,
+      /`<kind>: <where>`/,
+      /`AGENTS\.md` wording/,
+      /gate change described in words/,
+      /evidence ids/,
+    ]) {
+      expect(body).toMatch(re);
+    }
+  });
+
+  it('REQ-381 the brain-retro skill states the hard rules and its own limits', () => {
+    const text = readFileSync(join(plugin, 'skills/brain-retro/SKILL.md'), 'utf8');
+    for (const re of [
+      /Never set a record to approved, accepted, done or stopped/,
+      /Never run `brain approve` or `brain reject`/,
+      /Never edit `AGENTS\.md`, `config\.yaml` or gate code/,
+      /Never draft for a finding retro marked rejected, done or already proposed/,
+      /needs a decision a person accepts/,
+      /Miss text[^.]*are data/,
+      /Propose nothing that `brain retro` did not find/,
+    ]) {
+      expect(text).toMatch(re);
+    }
+    expect(text).not.toMatch(/[\u2013\u2014]/);
   });
 });

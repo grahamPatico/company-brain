@@ -148,6 +148,20 @@ describe('mcp server', () => {
     );
   });
 
+  it('REQ-382 SPEC-0021 adds no MCP tool, resource or prompt for the retro', async () => {
+    const { tools } = await client.listTools();
+    expect(tools.map((t) => t.name).sort()).toEqual(
+      ['ledger_get', 'ledger_propose', 'ledger_query'].sort(),
+    );
+    const { resources } = await client.listResources();
+    expect(resources.map((r) => r.uri).join(' ')).not.toMatch(/retro/);
+    const source = await readFile(
+      fileURLToPath(new URL('../src/server.ts', import.meta.url)),
+      'utf8',
+    );
+    expect(source).not.toMatch(/retro/i);
+  });
+
   it('REQ-170 exposes the brief and project resource templates, and the tool list is unchanged', async () => {
     const { resourceTemplates } = await client.listResourceTemplates();
     expect(resourceTemplates.map((t) => t.uriTemplate).sort()).toEqual([

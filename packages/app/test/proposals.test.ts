@@ -1,10 +1,11 @@
 import { existsSync } from 'node:fs';
-import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { runRetro } from '@company-brain/ledger';
 import { startWorkspace, type Workspace } from '../src/index.js';
 
 const demo = fileURLToPath(new URL('../../../examples/demo/ledger', import.meta.url));
@@ -213,5 +214,27 @@ describe('the Proposals view (SPEC-0015)', () => {
     expect((await post('/api/reject/WI-0091', { reason: 'later' })).status).toBe(200);
     expect(await read('work/WI-0091.md')).toContain('status: stopped');
     expect((await post('/api/approve/WI-0001', {})).status).toBe(409);
+  });
+});
+
+describe('retro proposals in the workspace (SPEC-0021)', () => {
+  it('REQ-376 a retro proposal shows in the Proposals list and the count, and no retro route exists', async () => {
+    const before = await getJson<{ proposalsWaiting: number }>('/api/state');
+    await mkdir(join(root, 'misses'), { recursive: true });
+    await writeFile(
+      join(root, 'misses/MISS-0090.md'),
+      `---\nid: MISS-0090\ntype: miss\ntitle: Forgot the step\nowner: maya\nstatus: open\ncreated: ${TODAY}\nupdated: ${TODAY}\nwhat_happened: it was forgotten\n---\n`,
+    );
+    const result = await runRetro(root, { today: TODAY, as: 'maya' });
+    const id = result.findings.find((f) => f.key === 'no-check:MISS-0090')?.id ?? '';
+    expect(id).toMatch(/^WI-\d{4}$/);
+    const list = await getJson<{ inPlace: { id: string }[] }>('/api/proposals');
+    expect(list.inPlace.map((i) => i.id)).toContain(id);
+    const after = await getJson<{ proposalsWaiting: number }>('/api/state');
+    expect(after.proposalsWaiting).toBe(before.proposalsWaiting + result.written);
+    expect((await raw('GET', '/api/retro')).status).toBe(404);
+    expect((await post('/api/retro', {})).status).toBe(404);
+    const record = await getJson<{ body: string }>(`/api/record/${id}`);
+    expect(record.body).toContain('Retro-key: no-check:MISS-0090');
   });
 });

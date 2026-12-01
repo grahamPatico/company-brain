@@ -901,7 +901,7 @@ const STEP_SHAPE_FIELDS = ['parent', 'step', 'kind'] as const;
  * Headings of the dated sections that commands append to a body and that gates, `brain close`
  * and the timeline read: step reports and verifications (SPEC-0011), Changed and Verified
  * (SPEC-0004, SPEC-0016), Stopped, Handed off, Triaged, Done, Accepted and Duplicate (REQ-326),
- * and Rendered (SPEC-0020, REQ-357).
+ * Rendered (SPEC-0020, REQ-357) and Retro (SPEC-0021, REQ-379).
  */
 export const TRAIL_HEADINGS = [
   'Step report',
@@ -915,6 +915,7 @@ export const TRAIL_HEADINGS = [
   'Accepted',
   'Duplicate',
   'Rendered',
+  'Retro',
 ] as const;
 
 // Wider than the readers (any case, up to three spaces of indent, spaces or tabs), so nothing a

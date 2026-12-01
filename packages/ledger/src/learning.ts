@@ -79,6 +79,34 @@ export function repeatReport(ledger: Ledger): RepeatReport {
   };
 }
 
+/** Misses created in a window and how many of them repeat an earlier miss (SPEC-0021, REQ-371). */
+export interface RepeatRateWindow {
+  from: string;
+  to: string;
+  misses: number;
+  repeats: number;
+  /** repeats / misses, 0 when there are none. */
+  rate: number;
+}
+
+/**
+ * The repeat rate of the misses with `created` from `from` to `to`, both days included
+ * (REQ-371). `repeatReport` and the metrics snapshot keep the all-time rate.
+ */
+export function repeatRateBetween(ledger: Ledger, from: string, to: string): RepeatRateWindow {
+  const misses = ledger.records
+    .filter(isMiss)
+    .filter((m) => m.data.created >= from && m.data.created <= to);
+  const repeats = misses.filter((m) => m.data.repeat_of !== undefined).length;
+  return {
+    from,
+    to,
+    misses: misses.length,
+    repeats,
+    rate: misses.length === 0 ? 0 : repeats / misses.length,
+  };
+}
+
 /**
  * Hand every live record owned or checked by `from` to `to`, in one step. Nothing is written if
  * `to` is unknown or has left, or if any changed record would then fail a gate.

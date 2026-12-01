@@ -84,7 +84,7 @@ The demo project has four steps: one done and verified, one waiting on verificat
 
 The plugin lives in `plugins/company-brain/`. It runs inside your own Claude Code, so subagents use the plan you already pay for and no key is stored here.
 
-- **Skills:** `brain-catch-up`, `brain-plan-project`, `brain-orchestrate`, `brain-propose`.
+- **Skills:** `brain-catch-up`, `brain-plan-project`, `brain-orchestrate`, `brain-propose`, `brain-retro`.
 - **Subagents:** `orchestrator` (plans and delegates, does no step work), `step-worker` (one step from one brief), `verifier` (read, search and run commands only, cannot write files or start agents) and `researcher` (read-only, returns dated sources with an evidence grade).
 - **MCP:** `.mcp.json` starts `brain-mcp` over stdio against `./ledger`, or the folder in `BRAIN_LEDGER`. Put `brain-mcp` on your path first, for example with `pnpm link --global` inside `packages/mcp-server`.
 

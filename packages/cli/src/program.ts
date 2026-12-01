@@ -67,6 +67,13 @@ import {
   buildDigest,
   formatDigest,
   prepareReview,
+  addDays,
+  GATES_NOTE,
+  RETRO_DEFAULT_DAYS,
+  repeatWindows,
+  runRetro,
+  type RetroResult,
+  type RetroResultFinding,
   commandForVerification,
   verifyByCommand,
   type CommandRun,
@@ -1465,6 +1472,77 @@ export function createProgram(context: RunContext = {}): Command {
       },
     );
 
+  // SPEC-0021 (draft): find misses that did not stick and propose work for each (REQ-372 to REQ-375).
+  program
+    .command('retro')
+    .description(
+      'find repeated misses, open misses with no check and work sent back twice, and write one proposed work item per finding for a person to accept or reject; approves nothing',
+    )
+    .option('--since <date>', 'start of the window (default: 14 days before today)')
+    .option('--dry-run', 'print what it would propose and write nothing')
+    .option('--json', 'print JSON')
+    .option('--as <handle>', 'the fallback owner (default: BRAIN_AS or the first owner)')
+    .action(async (opts: { since?: string; dryRun?: boolean; json?: boolean; as?: string }) => {
+      const { root, options } = globals();
+      const today = options.today ?? todayIso();
+      const since = dateArg(opts.since, '--since') ?? addDays(today, -RETRO_DEFAULT_DAYS);
+      if (since > today) {
+        throw new UsageError(`--since must be on or before ${today}, got "${since}"`);
+      }
+      const ledger = await loadLedger(root);
+      if (!ledger.config) {
+        throw new GateError('the ledger has no valid config.yaml; run "brain init" first');
+      }
+      // A named handle must be a present owner; with none named, runRetro picks the first
+      // present owner, so an owner who has left never becomes the fallback (REQ-372).
+      const named = opts.as ?? env.BRAIN_AS;
+      if (named !== undefined) {
+        const entry = ledger.config.owners.find((o) => o.handle === named);
+        if (entry === undefined) throw new UsageError(`${named} is not an owner in config.yaml`);
+        if (entry.left !== undefined) {
+          throw new UsageError(
+            `${named} left on ${entry.left}; pass --as with an owner who has not left`,
+          );
+        }
+      }
+      const result = await runRetro(root, {
+        since,
+        today,
+        ...(named !== undefined ? { as: named } : {}),
+        ...(opts.dryRun ? { dryRun: true } : {}),
+      });
+      const after = await loadLedger(root);
+      const allTime = repeatReport(after);
+      const windows = repeatWindows(after, today);
+      if (opts.json) {
+        println(
+          JSON.stringify(
+            {
+              since: result.since,
+              today: result.today,
+              dryRun: result.dryRun,
+              findings: result.findings,
+              counts: result.counts,
+              belowThreshold: result.belowThreshold,
+              unreadable: result.unreadable,
+              loadProblems: result.loadProblems,
+              gatesNote: GATES_NOTE,
+              repeatRate: {
+                allTime: { misses: allTime.misses, repeats: allTime.repeats, rate: allTime.rate },
+                last28: windows.last28,
+                prior28: windows.prior28,
+              },
+              written: result.written,
+            },
+            null,
+            2,
+          ),
+        );
+        return;
+      }
+      for (const line of retroLines(result, label(), allTime, windows)) println(line);
+    });
+
   // SPEC-0018 (draft): the guard only reads two git refs and exits 0, 1 or 2 (REQ-297 to REQ-299).
   program
     .command('guard')
@@ -1590,6 +1668,74 @@ function scanJson(result: ScanResult): Record<string, unknown> {
     })),
     incomplete: result.incomplete,
   };
+}
+
+/** Fewer misses than this in either 28-day window and the two are not compared (REQ-373). */
+const RETRO_COMPARE_MIN = 5;
+
+function pct(rate: number): string {
+  return `${String(Math.round(rate * 1000) / 10)}%`;
+}
+
+function retroFindingLine(f: RetroResultFinding): string {
+  const head: Record<RetroResultFinding['outcome'], string> = {
+    proposed: `proposed ${f.id ?? '?'}`,
+    'would propose': 'would propose',
+    'already proposed': `already proposed as ${f.id ?? '?'}`,
+    rejected: `rejected as ${f.id ?? '?'}, no new evidence`,
+    done: `done as ${f.id ?? '?'}, no new evidence`,
+    'held back': 'held back',
+  };
+  const earlier =
+    f.earlier !== undefined ? ` (after ${f.earlier}, which did not list all of it)` : '';
+  return `  ${head[f.outcome]}  ${f.rule}  ${f.key}  evidence ${f.evidence.join(', ')}${earlier}`;
+}
+
+/** The text output of brain retro, in the order of REQ-373. */
+function retroLines(
+  result: RetroResult,
+  ledgerLabel: string,
+  allTime: { misses: number; repeats: number; rate: number },
+  windows: ReturnType<typeof repeatWindows>,
+): string[] {
+  const c = result.counts;
+  const lines = [
+    `Retro for ${ledgerLabel}, ${result.since} to ${result.today}${result.dryRun ? ' (dry run, nothing written)' : ''}`,
+    `Open misses: ${String(c.openInWindow)} in the window, ${String(c.openOutside)} outside it. Repeat chains: ${String(c.chains)}. Failed verifications: ${String(c.failedVerifications)}.`,
+  ];
+  if (result.findings.length === 0) lines.push('  No findings.');
+  for (const f of result.findings) lines.push(retroFindingLine(f));
+  for (const b of result.belowThreshold) {
+    lines.push(
+      `  below the threshold: ${b.id} ${oneLine(b.title)} failed verification once (${b.dates.join(', ')})`,
+    );
+  }
+  for (const u of result.unreadable) {
+    lines.push(`  unreadable: ${u.id} ${oneLine(u.reason)}; ignored for dedup`);
+  }
+  for (const p of result.loadProblems) {
+    lines.push(
+      `  cannot read: ${oneLine(p.file)} ${oneLine(p.message)}; retro does not see it, and a run without --dry-run writes nothing until it is fixed`,
+    );
+  }
+  lines.push(GATES_NOTE);
+  const { last28, prior28 } = windows;
+  const compare =
+    last28.misses < RETRO_COMPARE_MIN || prior28.misses < RETRO_COMPARE_MIN
+      ? ' too few misses to compare.'
+      : '';
+  lines.push(
+    `Repeat rate, all time (brain repeats): ${String(allTime.repeats)} of ${String(allTime.misses)} (${pct(allTime.rate)}).`,
+    `Repeat rate, last 28 days (${last28.from} to ${last28.to}): ${String(last28.repeats)} of ${String(last28.misses)} (${pct(last28.rate)}); the 28 days before (${prior28.from} to ${prior28.to}): ${String(prior28.repeats)} of ${String(prior28.misses)} (${pct(prior28.rate)}).${compare}`,
+  );
+  const planned = result.findings.filter((f) => f.outcome === 'would propose').length;
+  lines.push(
+    result.dryRun
+      ? `Wrote 0 proposals; a run would write ${String(planned)}.`
+      : `Wrote ${String(result.written)} proposal${result.written === 1 ? '' : 's'}.`,
+    'Review them with: brain proposals --in-place',
+  );
+  return lines;
 }
 
 /** Run the CLI and return an exit code instead of exiting the process. */
