@@ -185,12 +185,12 @@ export async function verifySurface(
 export interface TimelineEvent {
   date: string;
   id: string;
-  kind: 'created' | 'changed' | 'verified' | 'stopped' | 'handed off';
+  kind: 'created' | 'changed' | 'verified' | 'stopped' | 'handed off' | 'triaged' | 'done';
   text: string;
 }
 
 const SECTION_RE =
-  /^## (Changed|Verified|Stopped|Handed off) (\d{4}-\d{2}-\d{2})[ \t]*\n\n?([^\n]*)/gm;
+  /^## (Changed|Verified|Stopped|Handed off|Triaged|Done) (\d{4}-\d{2}-\d{2})[ \t]*\n\n?([^\n]*)/gm;
 
 /**
  * The title a record had when it was created. `brain change` appends sections in order, so the
@@ -221,7 +221,7 @@ export function timeline(
       events.push({ date, id: r.id, kind, text });
     }
   }
-  const order = ['created', 'changed', 'handed off', 'verified', 'stopped'];
+  const order = ['created', 'triaged', 'changed', 'handed off', 'verified', 'done', 'stopped'];
   return events
     .filter((e) => filter.since === undefined || e.date >= filter.since)
     .sort(

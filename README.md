@@ -1,10 +1,59 @@
 # company-brain
 
-One ledger, one tracker, every agent.
+An open-source control plane for company knowledge. One ledger, one tracker, every agent.
 
 company-brain keeps a company's facts, goals, work, specs and decisions as plain Markdown files in one git repository, and gives people and AI agents one tool, `brain`, to change them. The tool refuses changes that break the company's own rules. Everything else (boards, reviews, the website's shipping line) is treated as a copy of that one record, so it can be checked against it.
 
-It is not another agent, not a blank-canvas workspace and not an enterprise suite. Rent the intelligence, own the context.
+On top sits **the workspace**: a local web app that feels like a calm, Notion-style home for the day, where every piece of recurring work (the weekly blog post, the monthly newsletter) has one owner and a next date you can see.
+
+Think of it like [T3 Code](https://github.com/pingdotgg/t3code) for company knowledge: a local, open-source place to steer work that agents and people share, without handing your records to another SaaS. Rent the intelligence, own the context.
+
+```sh
+pnpm install && pnpm build
+node packages/cli/dist/bin.js app --ledger examples/demo/ledger --as maya
+# open the printed http://127.0.0.1:4321/ link
+```
+
+## The workspace
+
+`brain app` starts a web app on your own computer (bound to 127.0.0.1, nothing leaves the machine). It is built for a daily loop that research on planning supports: capture everything, sort it once a day, plan a day that fits, do it, and carry the rest over honestly.
+
+| Page | What it is for |
+|---|---|
+| **Today** | Your agenda: what you planned for today, what carried over, what is due or late, routines due this week, and a capacity bar (planned minutes against your day). One box captures anything to triage. |
+| **Triage** | Everything new lands here. Accept it (owner, next step, due, optionally a day), decline it with a reason, merge a duplicate, or snooze it. Modeled on [Linear's triage](https://linear.app/docs/triage). |
+| **My work** | Everything you own that is still open, including work owned through a role. |
+| **Board** | Open work by state, filtered by owner. Every card names its owner. |
+| **Routines** | Recurring work such as the weekly blog: owner, cadence, next due, late or on track, last done. "Mark done" moves it to the next date. |
+| **Goals, Plans, Knowledge, Activity** | Goals with their linked work, specs waiting for review, facts with the pages that repeat them, decisions, lessons, and a timeline of every dated change. |
+| **Ask an AI** | The context brief (below), a copy button, and how to hand it to Claude, an MCP client or any model through OpenRouter. |
+
+Planning a task asks for an estimate and an optional "when and where" ("right after standup"). That is deliberate: stating when and where you will do something had a medium-to-large effect on follow-through (d = 0.65) across 94 studies ([Gollwitzer and Sheeran, 2006](https://www.socmot.uni-konstanz.de/publications/implementation-intentions-and-goal-achievement-meta-analysis-effects-and-processes)).
+
+Accessibility is part of the spec (REQ-154): landmarks and a skip link, every action usable from the keyboard (`c` captures, `/` or Cmd+K searches), status shown with words and not color alone, light and dark themes, reduced motion respected. Every change the workspace makes is a normal edit to a ledger file, run through the same gates as the CLI.
+
+The same loop works without a browser:
+
+```sh
+brain capture "Customer asked about cargo bike mounts"
+brain triage WI-0012 accept --next "Reply with the mount list" --plan 2026-12-01
+brain plan WI-0012 --estimate 20 --when "after standup"
+brain today --as maya
+brain routine-done WI-0001 --note "Posted the winter riding guide"
+```
+
+## Any AI can catch up
+
+A new Claude session, a teammate's chat window or a script should all start from the same picture. `brain context` prints a Markdown brief of where things stand, rebuilt from the ledger each time and capped at 12,000 characters: the rules every agent must follow, what needs attention (check problems, blocked and late work, specs waiting, triage), goals, the plan, work in motion, routines, open lessons, numbers and the last 7 days.
+
+| You are using | Do this |
+|---|---|
+| Claude Code, Codex or another coding agent | Nothing: [AGENTS.md](AGENTS.md) tells it to run `brain context` first. |
+| Claude Desktop or any MCP client | Connect the company-brain MCP server and read the resource `ledger://context`. |
+| A chat app or an API, for example through OpenRouter | Copy the brief from **Ask an AI** (or `brain context --out brief.md`) and paste it as the first message or system prompt. |
+| A script | `GET http://127.0.0.1:4321/context.md` while the workspace runs, or `/llms.txt` for a pointer. |
+
+Agents stay read and propose only: the brief says so, the MCP server has no approve tool, and the workspace changes status only through the gates.
 
 ## How it works
 
@@ -101,6 +150,8 @@ Two runs of 11 simulated companies over five years, with a language model playin
 | Learning loop ([SPEC-0003](docs/specs/learning-loop.md)): G4, G5, role owners, `brain repeats`, `brain handoff` | Built in a draft pull request, waiting on spec approval |
 | Change propagation ([SPEC-0004](docs/specs/change-propagation.md)): surfaces, G6, `brain change`, `impact`, `verify`, `timeline`, `metrics` | Built in a draft pull request, waiting on spec approval |
 | The ledger site ([SPEC-0005](docs/specs/ledger-site.md)): a generated, read-only website with search, record history and goal KPIs | Spec proposed, not built |
+| Workspace (SPEC-0010, draft): `brain app`, Today, Triage, Routines, Board and the rest; `capture`, `triage`, `plan`, `today`, `routine-done`; the context brief and `ledger://context` | Built in a draft pull request, waiting on spec approval |
+| [`examples/demo/ledger`](examples/demo/ledger): a fictional bike-light company to try the workspace on | Built with the workspace |
 | [`./ledger`](ledger): this project's own tracker, checked in CI with `brain check` | In use |
 
 If something is not in the table above, assume it does not exist yet.
@@ -122,9 +173,12 @@ pnpm install
 pnpm build
 pnpm check:ledger   # runs `brain check` against ./ledger
 pnpm run ci         # build, typecheck, lint, format check, tests, ledger check
+node packages/cli/dist/bin.js app --ledger examples/demo/ledger --as maya
 ```
 
-Run `brain --help` for every command and option. `brain check` exits non-zero and names the record id, the file and the gate for every problem it finds.
+To use your own ledger, run `brain init --owner <you>` in an empty folder, then `brain app`.
+
+`brain check` reads every record under a ledger folder, validates it against its schema, checks links between records and runs the gates. It exits non-zero and names the record id, the file and the gate for every problem it finds. Run `brain --help` for every command and option.
 
 The MCP server exposes the same ledger to agents over stdio. Agents may read and propose. They may never approve, close or change a gate: `ledger_propose` only ever writes records with status `proposed`, or proposal files under `ledger/proposals/`.
 
@@ -135,7 +189,7 @@ One Markdown file per record, at `ledger/<folder>/<ID>.md`. YAML front matter be
 | Type | Prefix | Folder | What it is | Status values |
 |---|---|---|---|---|
 | goal | GOAL | goals | An outcome with a metric and a date | active, done, stopped |
-| work_item | WI | work | Any piece of work: project, task, ticket or inquiry | proposed, ready, active, blocked, done, stopped |
+| work_item | WI | work | Any piece of work: project, task, ticket or inquiry | triage, proposed, ready, active, blocked, done, stopped |
 | spec | SPEC | specs | What a piece of work is for and how done is tested | draft, approved, superseded |
 | decision | DEC | decisions | A choice and why it was made | proposed, accepted, superseded |
 | fact | FACT | facts | Something true about the company, with a source and an evidence grade | current, retired |

@@ -1,8 +1,10 @@
 import { createRequire } from 'node:module';
 import {
+  contextBrief,
   findRecord,
   GateError,
   loadLedger,
+  todayIso,
   proposeRecord,
   queryRecords,
   RECORD_TYPES,
@@ -23,6 +25,9 @@ export interface ServerOptions extends OperationOptions {
  * agents may read and propose, and people decide.
  */
 export const TOOL_NAMES = ['ledger_get', 'ledger_query', 'ledger_propose'] as const;
+
+/** The resource that briefs a new agent session on where things stand (REQ-148). */
+export const CONTEXT_URI = 'ledger://context';
 
 const { version } = createRequire(import.meta.url)('../package.json') as { version: string };
 
@@ -202,6 +207,26 @@ export function createServer(options: ServerOptions): McpServer {
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     },
     async (input) => ledgerPropose(options, input),
+  );
+
+  server.registerResource(
+    'context',
+    CONTEXT_URI,
+    {
+      title: 'Where things stand',
+      description:
+        'A Markdown brief of the ledger for a new session: the rules, what needs attention, goals, the plan, work in motion, routines and the last 7 days. Read it first.',
+      mimeType: 'text/markdown',
+    },
+    async (uri) => ({
+      contents: [
+        {
+          uri: uri.href,
+          mimeType: 'text/markdown',
+          text: contextBrief(await loadLedger(options.ledgerRoot), options.today ?? todayIso()),
+        },
+      ],
+    }),
   );
 
   return server;

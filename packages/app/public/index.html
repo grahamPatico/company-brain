@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="brain-token" content="__BRAIN_TOKEN__" />
+    <title>company-brain</title>
+    <link rel="stylesheet" href="/app.css" />
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <div class="shell">
+      <nav class="sidebar" aria-label="Workspace">
+        <div class="workspace">
+          <span class="logo" aria-hidden="true">cb</span>
+          <div class="workspace-text">
+            <strong>company-brain</strong>
+            <label class="person"
+              ><span class="sr-only">Acting as</span>
+              <select id="person" aria-label="Acting as"></select
+            ></label>
+          </div>
+        </div>
+        <button type="button" class="search-btn" id="open-search">
+          <span>Search</span><kbd>/</kbd>
+        </button>
+        <ul class="nav" id="nav">
+          <li><a href="#today" data-view="today">Today</a></li>
+          <li>
+            <a href="#triage" data-view="triage"
+              >Triage <span class="badge" id="triage-count"></span
+            ></a>
+          </li>
+          <li><a href="#mine" data-view="mine">My work</a></li>
+          <li><a href="#board" data-view="board">Board</a></li>
+          <li><a href="#routines" data-view="routines">Routines</a></li>
+          <li><a href="#goals" data-view="goals">Goals</a></li>
+          <li><a href="#plans" data-view="plans">Plans</a></li>
+          <li><a href="#knowledge" data-view="knowledge">Knowledge</a></li>
+          <li><a href="#activity" data-view="activity">Activity</a></li>
+          <li><a href="#ai" data-view="ai">Ask an AI</a></li>
+        </ul>
+        <p class="sidebar-foot">
+          Changes are saved as plain text in the ledger. Press <kbd>c</kbd> to capture,
+          <kbd>/</kbd> to search.
+        </p>
+      </nav>
+      <main id="main" tabindex="-1">
+        <div id="view" class="page"><p class="muted">Loading the ledger…</p></div>
+      </main>
+    </div>
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    <dialog id="search" aria-label="Search">
+      <form method="dialog" class="search-form">
+        <label for="search-input" class="sr-only">Search records</label>
+        <input
+          id="search-input"
+          type="search"
+          placeholder="Search by title or id"
+          autocomplete="off"
+        />
+        <ul id="search-results" role="listbox" aria-label="Results"></ul>
+        <p class="muted small">Enter opens the first result. Escape closes.</p>
+      </form>
+    </dialog>
+    <dialog id="form-dialog" aria-labelledby="form-title">
+      <form id="dialog-form" class="dialog-form">
+        <h2 id="form-title"></h2>
+        <div id="form-fields" class="fields"></div>
+        <p id="form-error" class="error" role="alert"></p>
+        <div class="row end">
+          <button type="button" class="btn" id="form-cancel">Cancel</button>
+          <button type="submit" class="btn primary" id="form-submit">Save</button>
+        </div>
+      </form>
+    </dialog>
+  </body>
+</html>

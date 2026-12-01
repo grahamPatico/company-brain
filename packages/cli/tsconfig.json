@@ -7,5 +7,12 @@
     "tsBuildInfoFile": "dist/.tsbuildinfo"
   },
   "include": ["src"],
-  "references": [{ "path": "../ledger" }]
+  "references": [
+    {
+      "path": "../ledger"
+    },
+    {
+      "path": "../app"
+    }
+  ]
 }

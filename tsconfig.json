@@ -1,8 +1,17 @@
 {
   "files": [],
   "references": [
-    { "path": "./packages/ledger" },
-    { "path": "./packages/cli" },
-    { "path": "./packages/mcp-server" }
+    {
+      "path": "./packages/ledger"
+    },
+    {
+      "path": "./packages/cli"
+    },
+    {
+      "path": "./packages/app"
+    },
+    {
+      "path": "./packages/mcp-server"
+    }
   ]
 }

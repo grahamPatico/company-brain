@@ -1,0 +1,13 @@
+# Demo ledger for a fictional bike-light company, Lantern Lights.
+# Try it: brain app --ledger examples/demo/ledger --as maya
+owners:
+  - handle: maya
+    wip_cap: 3
+    day_minutes: 360
+  - handle: sam
+    wip_cap: 2
+    day_minutes: 300
+default_wip_cap: 3
+roles:
+  - name: content-lead
+    holder: sam

@@ -33,4 +33,28 @@ export default tseslint.config(
     files: ['**/*.js'],
     ...tseslint.configs.disableTypeChecked,
   },
+  {
+    files: ['packages/app/public/**/*.js'],
+    languageOptions: {
+      sourceType: 'script',
+      globals: Object.fromEntries(
+        [
+          'window',
+          'document',
+          'navigator',
+          'fetch',
+          'location',
+          'localStorage',
+          'setTimeout',
+          'clearTimeout',
+          'URLSearchParams',
+          'HTMLElement',
+          'Node',
+          'Event',
+          'FormData',
+          'getSelection',
+        ].map((name) => [name, 'readonly']),
+      ),
+    },
+  },
 );

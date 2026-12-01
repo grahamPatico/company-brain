@@ -37,6 +37,8 @@ export const configSchema = z.strictObject({
       wip_cap: z.number().int().nonnegative(),
       /** The date this person left. Live records they own or check fail gate G5. */
       left: isoDate.optional(),
+      /** Minutes of planned work that fit in this person's day (SPEC-0010). Default 360. */
+      day_minutes: z.number().int().positive().optional(),
     }),
   ),
   default_wip_cap: z.number().int().nonnegative().default(3),

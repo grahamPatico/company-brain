@@ -1,7 +1,19 @@
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
+import { writeFile } from 'node:fs/promises';
+import { startWorkspace } from '@company-brain/app';
 import {
   activateWorkItem,
+  agendaFor,
+  captureItem,
+  completeRoutine,
+  contextBrief,
+  planItem,
+  triageItem,
+  type AgendaItem,
+  type Ledger,
+  type PlanInput,
+  type TriageAction,
   checkLedger,
   closeRecord,
   createRecord,
@@ -536,6 +548,207 @@ export function createProgram(context: RunContext = {}): Command {
         err(`${String(issues.length)} problem(s) in ${label()}\n`);
       }
       if (issues.length > 0) throw new CheckFailed();
+    });
+
+  const person = (ledger: Ledger, as: string | undefined): string => {
+    const handle = as ?? env.BRAIN_AS ?? ledger.config?.owners[0]?.handle;
+    if (handle === undefined) throw new UsageError('pass --as <handle>; config.yaml has no owners');
+    if (!ledger.config?.owners.some((o) => o.handle === handle)) {
+      throw new UsageError(`${handle} is not an owner in config.yaml`);
+    }
+    return handle;
+  };
+  const dateArg = (value: string | undefined, name: string): string | undefined => {
+    if (value !== undefined && !isIsoDate(value))
+      throw new UsageError(`${name} must be YYYY-MM-DD, got "${value}"`);
+    return value;
+  };
+  const agendaLine = (item: AgendaItem): string => {
+    const bits = [item.status];
+    if (item.estimate_minutes) bits.push(`${String(item.estimate_minutes)} min`);
+    if (item.when) bits.push(`when: ${item.when}`);
+    bits.push(item.late ? `LATE, due ${item.due}` : `due ${item.due}`);
+    return `  ${item.id} ${item.title} (${bits.join(', ')})`;
+  };
+
+  program
+    .command('capture')
+    .description('capture one line into triage for its owner to sort')
+    .argument('<title>', 'what to capture')
+    .option('--owner <handle>', 'whose triage it lands in (default: BRAIN_AS or the first owner)')
+    .option('--note <text>', 'a longer note')
+    .option('--json', 'print the record as JSON')
+    .action(async (title: string, opts: { owner?: string; note?: string; json?: boolean }) => {
+      const { root, options } = globals();
+      const owner = person(await loadLedger(root), opts.owner);
+      const input = { title, owner, ...(opts.note !== undefined ? { note: opts.note } : {}) };
+      report(await captureItem(root, input, options), 'Captured', opts.json);
+    });
+
+  program
+    .command('triage')
+    .description('sort a triage item: accept, decline, duplicate or snooze')
+    .argument('<id>', 'work item id')
+    .argument('<action>', 'accept | decline | duplicate | snooze')
+    .option('--owner <handle>', 'accept: who owns it')
+    .option('--next <text>', 'accept: the first concrete step')
+    .option('--due <date>', 'accept: due date')
+    .option('--plan <date>', 'accept: plan it for this day')
+    .option('--reason <text>', 'decline: why')
+    .option('--of <id>', 'duplicate: the item it duplicates')
+    .option('--until <date>', 'snooze: hide until this date')
+    .option('--json', 'print the record as JSON')
+    .action(
+      async (
+        id: string,
+        action: string,
+        opts: {
+          owner?: string;
+          next?: string;
+          due?: string;
+          plan?: string;
+          reason?: string;
+          of?: string;
+          until?: string;
+          json?: boolean;
+        },
+      ) => {
+        const { root, options } = globals();
+        let input: TriageAction;
+        if (action === 'accept') {
+          const due = dateArg(opts.due, '--due');
+          const plan = dateArg(opts.plan, '--plan');
+          input = {
+            action,
+            ...(opts.owner !== undefined ? { owner: opts.owner } : {}),
+            ...(opts.next !== undefined ? { next_action: opts.next } : {}),
+            ...(due !== undefined ? { due } : {}),
+            ...(plan !== undefined ? { planned_for: plan } : {}),
+          };
+        } else if (action === 'decline') {
+          if (opts.reason === undefined) throw new UsageError('decline needs --reason');
+          input = { action, reason: opts.reason };
+        } else if (action === 'duplicate') {
+          if (opts.of === undefined) throw new UsageError('duplicate needs --of <id>');
+          input = { action, of: opts.of };
+        } else if (action === 'snooze') {
+          const until = dateArg(opts.until, '--until');
+          if (until === undefined) throw new UsageError('snooze needs --until <date>');
+          input = { action, until };
+        } else {
+          throw new UsageError(`unknown triage action "${action}"`);
+        }
+        report(await triageItem(root, id, input, options), 'Triaged', opts.json);
+      },
+    );
+
+  program
+    .command('plan')
+    .description('plan a work item for a day, with an estimate and a when')
+    .argument('<id>', 'work item id')
+    .option('--date <date>', 'the day (default today)')
+    .option('--clear', 'take it off any day')
+    .option('--estimate <minutes>', 'estimate in minutes')
+    .option('--when <text>', 'when and where, for example "after standup"')
+    .option('--json', 'print the record as JSON')
+    .action(
+      async (
+        id: string,
+        opts: { date?: string; clear?: boolean; estimate?: string; when?: string; json?: boolean },
+      ) => {
+        const { root, options } = globals();
+        const date = opts.clear
+          ? null
+          : (dateArg(opts.date, '--date') ?? options.today ?? todayIso());
+        let estimate: number | undefined;
+        if (opts.estimate !== undefined) {
+          estimate = Number(opts.estimate);
+          if (!Number.isInteger(estimate) || estimate <= 0)
+            throw new UsageError('--estimate must be a whole number of minutes');
+        }
+        const input: PlanInput = {
+          date,
+          ...(estimate !== undefined ? { estimate_minutes: estimate } : {}),
+          ...(opts.when !== undefined ? { when: opts.when } : {}),
+        };
+        report(await planItem(root, id, input, options), 'Planned', opts.json);
+      },
+    );
+
+  program
+    .command('routine-done')
+    .description('mark this occurrence of a routine done and move it to its next date')
+    .argument('<id>', 'routine id')
+    .option('--note <text>', 'a note for the record')
+    .option('--json', 'print the record as JSON')
+    .action(async (id: string, opts: { note?: string; json?: boolean }) => {
+      const { root, options } = globals();
+      const result = await completeRoutine(root, id, opts.note ?? '', options);
+      if (opts.json) report(result, 'Done', true);
+      else
+        println(
+          `Done ${result.id}. Next due ${result.data.type === 'work_item' ? result.data.due : ''}`,
+        );
+    });
+
+  program
+    .command('today')
+    .description("show one person's day: planned, carried over, due, routines and triage")
+    .option('--as <handle>', 'whose day (default: BRAIN_AS or the first owner)')
+    .option('--json', 'print JSON')
+    .action(async (opts: { as?: string; json?: boolean }) => {
+      const { root, options } = globals();
+      const ledger = await loadLedger(root);
+      const who = person(ledger, opts.as);
+      const agenda = agendaFor(ledger, who, options.today ?? todayIso());
+      if (opts.json) {
+        println(JSON.stringify(agenda, null, 2));
+        return;
+      }
+      println(`${who}, ${agenda.date}`);
+      println(
+        `Planned ${String(agenda.plannedMinutes)} of ${String(agenda.dayMinutes)} min${agenda.overCapacity ? ' (over capacity: move something)' : ''}`,
+      );
+      const block = (title: string, items: AgendaItem[], empty: string): void => {
+        println('');
+        println(`${title} (${String(items.length)})`);
+        if (items.length === 0) println(`  ${empty}`);
+        for (const item of items) println(agendaLine(item));
+      };
+      if (agenda.carriedOver.length > 0) block('Carried over', agenda.carriedOver, '');
+      block('Today', agenda.planned, 'Nothing planned. Use brain plan <id>.');
+      block('Due or late', agenda.due, 'Nothing due.');
+      block('Routines this week', agenda.routines, 'None due.');
+      block('Triage', agenda.triage, 'Empty.');
+    });
+
+  program
+    .command('context')
+    .description('print a Markdown brief of where things stand, for any AI or new teammate')
+    .option('--out <file>', 'write it to a file instead')
+    .action(async (opts: { out?: string }) => {
+      const { root, options } = globals();
+      const brief = contextBrief(await loadLedger(root), options.today ?? todayIso());
+      if (opts.out !== undefined) {
+        await writeFile(resolve(cwd, opts.out), brief, 'utf8');
+        println(`Wrote the brief to ${opts.out}`);
+      } else out(brief);
+    });
+
+  program
+    .command('app')
+    .description('open the workspace: a local web app for today, triage, routines and knowledge')
+    .option('--port <n>', 'port (0 picks a free one)', '4321')
+    .option('--as <handle>', 'whose day to show first')
+    .action(async (opts: { port: string; as?: string }) => {
+      const { root, options } = globals();
+      const port = Number(opts.port);
+      if (!Number.isInteger(port) || port < 0 || port > 65535)
+        throw new UsageError('--port must be 0 to 65535');
+      const who = person(await loadLedger(root), opts.as);
+      const workspace = await startWorkspace({ root, port, as: who, ...options });
+      println(`company-brain workspace for ${label()} at ${workspace.url}`);
+      println('Only this computer can reach it. Press Ctrl+C to stop.');
     });
 
   return program;
