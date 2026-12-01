@@ -1366,7 +1366,7 @@ let lastRoute = null;
 async function render() {
   const hash = location.hash.slice(1) || 'today';
   const recordMatch = /^r\/([A-Z]+-\d{4,})$/.exec(hash);
-  const name = recordMatch ? null : VIEWS[hash] ? hash : 'today';
+  const name = recordMatch ? null : Object.hasOwn(VIEWS, hash) ? hash : 'today';
   for (const a of document.querySelectorAll('#nav a')) {
     if (a.dataset.view === name) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
