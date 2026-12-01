@@ -2,7 +2,7 @@
 
 - Ledger: SPEC-0023, for work item WI-0030
 - Owner: grahamPatico
-- Status: draft, waiting for the owner's review (the ledger record SPEC-0023 is the authority on status)
+- Status: draft; built on the draft at the owner's request, amended on 2026-12-01 after an independent check of the build (the surface now waits for its facts, REQ-430), still waiting for the owner's review (the ledger record SPEC-0023 is the authority on status)
 - Updated: 2026-12-01
 - Depends on: phase 1 (the record contract, `proposeRecord`), SPEC-0015 (the proposal inbox; draft), SPEC-0016 (freshness; draft), SPEC-0018 (`brain guard`; draft), SPEC-0020 (fact `value`, surfaces; draft), SPEC-0021 (the keyed body section pattern of `brain retro`; draft)
 - Design source: the outside review of 2026-11-30, [docs/reviews/2026-11-30-neon.md](../reviews/2026-11-30-neon.md) (section 3, improvement 8), recorded as WI-0030 by SPEC-0014 (REQ-220); the design outline, [docs/design/outline.md](../design/outline.md) (L1 Connect, L2 Ingest, C1 Source Event, C2 Proposed Change, section 5.3, Phase 2)

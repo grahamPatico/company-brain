@@ -121,39 +121,94 @@ export const runnerSchema = z
 
 export type RunnerConfig = z.infer<typeof runnerSchema>;
 
-export const configSchema = z.strictObject({
-  owners: z.array(
-    z.strictObject({
-      handle,
-      wip_cap: z.number().int().nonnegative(),
-      /** The date this person left. Live records they own or check fail gate G5. */
-      left: isoDate.optional(),
-      /** Minutes of planned work that fit in this person's day (SPEC-0010). Default 360. */
-      day_minutes: z.number().int().positive().optional(),
-    }),
-  ),
-  default_wip_cap: z.number().int().nonnegative().default(3),
-  /** Roles a record may name as `role:<name>`; each is held by one listed owner. */
-  roles: z.array(z.strictObject({ name: roleName, holder: handle })).optional(),
-  /** The most minutes one project step may be estimated at before it must be split (SPEC-0011). */
-  step_max_minutes: z.number().int().positive().optional(),
-  /**
-   * Checker mode (SPEC-0018, REQ-288): names the accepted decision that lets proof stand in for a
-   * second person. Absent means off. `checkerMode` in gates.ts decides whether it counts as on.
-   */
-  checker_mode: z
-    .strictObject({
-      decision: z.string().regex(idPattern('DEC'), { error: 'must be an id like DEC-0001' }),
-    })
-    .optional(),
-  /**
-   * The code host logins of the people whose own changes `brain guard` accepts (SPEC-0018,
-   * REQ-288, REQ-296). The guard reads this list from the base ref only.
-   */
-  guard: z.strictObject({ people: z.array(handle) }).optional(),
-  /** The opt-in step runner (SPEC-0022, draft, REQ-386). Absent means `brain run` is off. */
-  runner: runnerSchema.optional(),
+/**
+ * The name of the environment variable that holds a connector's token (SPEC-0023, draft,
+ * REQ-416): capitals, digits and `_`, at most 64 characters. A value cannot pass, so a token is
+ * never written where a name belongs.
+ */
+export const TOKEN_ENV_RE = /^[A-Z][A-Z0-9_]{0,63}$/;
+
+/** One read-in connector of `brain import` (SPEC-0023, draft, REQ-416). Never holds a token. */
+export const connectorSchema = z.strictObject({
+  /** Owns every record this connector proposes. */
+  owner: handle,
+  /** Checks the work items it proposes; a listed owner who is not `owner` (gate G1). */
+  checker: handle,
+  /** The name of the variable that holds the token, never its value. */
+  token_env: z.string().regex(TOKEN_ENV_RE, {
+    error:
+      'must be the name of an environment variable (A to Z, 0 to 9 and _, starting with a letter), never a value',
+  }),
 });
+
+export type ConnectorConfig = z.infer<typeof connectorSchema>;
+
+/** The `connectors` key of config.yaml (SPEC-0023, draft, REQ-416). Absent means `brain import` is off. */
+export const connectorsSchema = z.strictObject({
+  github: connectorSchema.optional(),
+  notion: connectorSchema.optional(),
+});
+
+export const configSchema = z
+  .strictObject({
+    owners: z.array(
+      z.strictObject({
+        handle,
+        wip_cap: z.number().int().nonnegative(),
+        /** The date this person left. Live records they own or check fail gate G5. */
+        left: isoDate.optional(),
+        /** Minutes of planned work that fit in this person's day (SPEC-0010). Default 360. */
+        day_minutes: z.number().int().positive().optional(),
+      }),
+    ),
+    default_wip_cap: z.number().int().nonnegative().default(3),
+    /** Roles a record may name as `role:<name>`; each is held by one listed owner. */
+    roles: z.array(z.strictObject({ name: roleName, holder: handle })).optional(),
+    /** The most minutes one project step may be estimated at before it must be split (SPEC-0011). */
+    step_max_minutes: z.number().int().positive().optional(),
+    /**
+     * Checker mode (SPEC-0018, REQ-288): names the accepted decision that lets proof stand in for a
+     * second person. Absent means off. `checkerMode` in gates.ts decides whether it counts as on.
+     */
+    checker_mode: z
+      .strictObject({
+        decision: z.string().regex(idPattern('DEC'), { error: 'must be an id like DEC-0001' }),
+      })
+      .optional(),
+    /**
+     * The code host logins of the people whose own changes `brain guard` accepts (SPEC-0018,
+     * REQ-288, REQ-296). The guard reads this list from the base ref only.
+     */
+    guard: z.strictObject({ people: z.array(handle) }).optional(),
+    /** The opt-in step runner (SPEC-0022, draft, REQ-386). Absent means `brain run` is off. */
+    runner: runnerSchema.optional(),
+    /** The read-in connectors of `brain import` (SPEC-0023, draft, REQ-416). Absent means off. */
+    connectors: connectorsSchema.optional(),
+  })
+  .superRefine((config, ctx) => {
+    // REQ-416: each connector names a listed owner and a listed checker who is not that owner.
+    const listed = new Set(config.owners.map((o) => o.handle));
+    for (const name of ['github', 'notion'] as const) {
+      const connector = config.connectors?.[name];
+      if (connector === undefined) continue;
+      for (const field of ['owner', 'checker'] as const) {
+        if (!listed.has(connector[field])) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['connectors', name, field],
+            message: `${connector[field]} is not a listed owner`,
+          });
+        }
+      }
+      if (connector.checker === connector.owner) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['connectors', name, 'checker'],
+          message: 'must not be the owner (gate G1)',
+        });
+      }
+    }
+  });
 
 export type LedgerConfig = z.infer<typeof configSchema>;
 

@@ -1,0 +1,49 @@
+{
+  "object": "list",
+  "has_more": false,
+  "next_cursor": null,
+  "results": [
+    {
+      "object": "block",
+      "id": "1a2b3c4d-0000-4000-8000-0000000b0020",
+      "type": "paragraph",
+      "has_children": false,
+      "created_by": {
+        "id": "made-up-person"
+      },
+      "paragraph": {
+        "rich_text": [
+          {
+            "type": "text",
+            "plain_text": "We meet on the first workday of each week to plan.",
+            "annotations": {
+              "bold": false
+            }
+          }
+        ],
+        "color": "default"
+      }
+    },
+    {
+      "object": "block",
+      "id": "1a2b3c4d-0000-4000-8000-0000000b0021",
+      "type": "paragraph",
+      "has_children": false,
+      "created_by": {
+        "id": "made-up-person"
+      },
+      "paragraph": {
+        "rich_text": [
+          {
+            "type": "text",
+            "plain_text": "Notes are kept short and plain.",
+            "annotations": {
+              "bold": false
+            }
+          }
+        ],
+        "color": "default"
+      }
+    }
+  ]
+}

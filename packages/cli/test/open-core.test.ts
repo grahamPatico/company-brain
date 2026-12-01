@@ -47,11 +47,20 @@ const isCode = (file: string): boolean => CODE_EXT.has(extname(file));
 const rel = (file: string): string => relative(root, file);
 
 /**
- * Remote hosts the core may contact, each with a reason. Empty at the time of writing
- * (REQ-194): the workspace binds to 127.0.0.1 only (REQ-150). Adding an entry is a visible
- * change to the open core promise and needs a reason here.
+ * Remote hosts the core may name, each with a reason (REQ-194). The workspace binds to 127.0.0.1
+ * only (REQ-150). The four entries are the hosts of `brain import` (SPEC-0023, draft), which runs
+ * only when a person runs it. Adding an entry is a visible change to the open core promise, needs
+ * a reason here, and the pledge must name the host (checked below).
  */
-const ALLOWED_REMOTE_HOSTS: Readonly<Record<string, string>> = {};
+const ALLOWED_REMOTE_HOSTS: Readonly<Record<string, string>> = {
+  'api.github.com':
+    'SPEC-0023 (draft): brain import github reads open issues, only when a person runs it with a connector configured',
+  'api.notion.com':
+    'SPEC-0023 (draft): brain import notion reads pages, only when a person runs it with a connector configured',
+  'github.com': 'SPEC-0023 (draft): the issue URL written into an Import section; never requested',
+  'www.notion.so':
+    'SPEC-0023 (draft): the page URL written into an Import section; never requested',
+};
 
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '0.0.0.0']);
 
@@ -196,8 +205,15 @@ describe('the repository is all Apache-2.0', () => {
 });
 
 describe('no phone-home', () => {
-  it('REQ-194 the allow list of remote hosts is explicit and empty', () => {
-    expect(Object.keys(ALLOWED_REMOTE_HOSTS)).toEqual([]);
+  it('REQ-194 the allow list of remote hosts is explicit, with a reason for each entry', () => {
+    // Only the read-in connectors of SPEC-0023, which run only when a person asks (REQ-417).
+    expect(Object.keys(ALLOWED_REMOTE_HOSTS).sort()).toEqual([
+      'api.github.com',
+      'api.notion.com',
+      'github.com',
+      'www.notion.so',
+    ]);
+    for (const reason of Object.values(ALLOWED_REMOTE_HOSTS)) expect(reason).toMatch(/SPEC-0023/);
   });
 
   it('REQ-194 no core source imports an outbound network client', () => {
@@ -268,7 +284,13 @@ describe('no phone-home', () => {
     expect(text).toContain('## No phone-home, in plain words');
     expect(text).toContain('The core does not call home.');
     expect(text).toContain('127.0.0.1');
-    expect(text).toMatch(/allow list[^.]*\. The list is empty today\./);
+    expect(text).toMatch(/allow list[^.]*\. Today it holds four:/);
+    // Every allowed host is named in the pledge, so the list and the words cannot drift apart.
+    const allowed = Object.keys(ALLOWED_REMOTE_HOSTS);
+    expect(text).toContain(
+      `Today it holds ${['none', 'one', 'two', 'three', 'four', 'five'][allowed.length] ?? String(allowed.length)}:`,
+    );
+    for (const host of allowed) expect(text, host).toContain(`\`${host}\``);
   });
 });
 

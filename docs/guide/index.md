@@ -36,7 +36,7 @@ company-brain answers both with one place that remembers: a ledger with an owner
 | MCP server | Agents read and propose; they never approve | Built |
 | The workspace (`brain app`) | A local web app: Today, Triage, Routines, Board, Ask an AI | Built, spec in draft |
 | Agent kit for big projects | Projects split into verified steps, an orchestrator and subagents | In progress (SPEC-0011) |
-| Connectors for project tools, code hosts and shared drives | Read in, propose changes | Planned |
+| Connectors for project tools, code hosts and shared drives | Read in, propose changes; `brain import` for GitHub and Notion ([guide](import.md)) | GitHub and Notion built on a draft spec (SPEC-0023); shared drives planned |
 | A hosted plan | Running it for you | Planned |
 
 If something is not in this table, assume it does not exist yet. Every guide carries a status badge for the same reason.
