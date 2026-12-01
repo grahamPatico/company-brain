@@ -343,7 +343,7 @@ function summarizeBody(before: string, after: string, full: boolean): BodySummar
   const added = lines.filter((l) => l.op === '+');
   const removed = lines.filter((l) => l.op === '-');
   const headings = added
-    .map((l) => /^\s{0,3}#{1,6}\s+(.+)$/.exec(l.text)?.[1]?.trim())
+    .map((l) => /^ {0,3}#{1,6}[ \t]+(\S.*)$/.exec(l.text)?.[1]?.trim())
     .filter((h): h is string => h !== undefined && h.length > 0)
     .map((h) => oneLine(h));
   return {
