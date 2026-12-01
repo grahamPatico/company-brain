@@ -179,6 +179,7 @@ Two runs of 11 simulated companies over five years, with a language model playin
 | Agent kit (SPEC-0011, draft): the Claude Code plugin in `plugins/company-brain`, its skills and subagents, and the plan, brief, work, verify, approve, resume loop | Built in a draft pull request, waiting on spec approval |
 | Site and guides (SPEC-0012, draft): `site/index.html`, the guides in `docs/guide`, `scripts/build-docs.mjs` and `scripts/check-docs.mjs` | Built in a draft pull request, waiting on spec approval |
 | Open core (SPEC-0013, draft): the plans and the rules between them, written down; the paid plans themselves are not built | Built in a draft pull request, waiting on spec approval |
+| Checker mode and `brain guard` (SPEC-0018, draft): `checker: proof`, `brain step-verify --run`, `brain guard` and the sample workflow in `examples/guard/` | Built on a draft spec, not switched on: waiting on DEC-0012 and spec approval |
 | [`examples/demo/ledger`](examples/demo/ledger): a fictional bike-light company to try the workspace on | Built with the workspace |
 | [`./ledger`](ledger): this project's own tracker, checked in CI with `brain check` | In use |
 
@@ -280,6 +281,8 @@ Later phases (connectors, Approval Inbox, web views and the rest) are described 
 Read [CONTRIBUTING.md](CONTRIBUTING.md). In short: spec first, one owner per change, small pull requests, Conventional Commits, and DCO sign-off (`git commit -s`). Coding agents should read [AGENTS.md](AGENTS.md). Decisions are recorded as ADRs in [docs/adr](docs/adr) and as decision records in the ledger; see [GOVERNANCE.md](GOVERNANCE.md).
 
 This project needs a second maintainer to act as checker on standard-risk work. Until one joins, those items name `tbd-checker`.
+
+Checker mode and `brain guard` (SPEC-0018, draft) are built but not switched on here: DEC-0012, the decision that would turn checker mode on, is still proposed. In checker mode a team of one or two may name `checker: proof` on standard-risk work; only an accepted decision turns it on, and a person still closes each item once a passing Verification by someone or something other than the owner is on record. `brain guard --base <ref>` flags ledger changes an agent never makes (approving or closing statuses, `config.yaml`, a started done test, a weakened checker or risk class, the proposal archive) unless a listed person made them. It is a speed bump, not a lock, unless the code host requires its check on a protected branch; a sample workflow is in [`examples/guard/`](examples/guard).
 
 ## Design partners wanted
 

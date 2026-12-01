@@ -8,14 +8,28 @@
  */
 import { addDays } from './agenda.js';
 import { checkWarnings } from './freshness.js';
-import { checkLedger, daysBetween, formatIssue, isLive, resolveOwner } from './gates.js';
+import {
+  checkerMode,
+  checkLedger,
+  daysBetween,
+  formatIssue,
+  isLive,
+  resolveOwner,
+} from './gates.js';
 import { nextId } from './ids.js';
 import { repeatReport } from './learning.js';
 import { oneLine } from './operations.js';
 import { metricsSnapshot, type MetricsSnapshot } from './propagation.js';
 import { listProposedInPlace, type ProposalEntry, type ProposalKind } from './proposals.js';
 import { isIsoDate, type Miss, type Review, type WorkItem } from './schemas.js';
-import { stepSections } from './steps.js';
+import {
+  checkerProof,
+  hasProofChecker,
+  isOtherThanOwner,
+  stepSections,
+  verifiedByText,
+  type CheckerProof,
+} from './steps.js';
 import { allIds, type Issue, type Ledger, type LedgerRecord } from './store.js';
 
 /** A work item is stalled when its last change is this many days before today or more (REQ-269). */
@@ -51,6 +65,14 @@ export const REVIEW_HEADINGS = [
   'Decisions needed',
   'Numbers',
 ] as const;
+
+/** The list under agenda item 6 of items closed on proof (SPEC-0018, REQ-294). */
+export const CLOSED_ON_PROOF_HEADING = 'Closed on proof, no second person:';
+
+/** The line before that list when checker mode is on (SPEC-0018, REQ-294). */
+export function checkerModeLine(decision: string): string {
+  return `Checker mode is on (${decision}): proof stands in for a second person on standard-risk work.`;
+}
 
 /** The caveat printed under the low-risk heading (REQ-281). */
 export const LOW_RISK_CAVEAT =
@@ -125,6 +147,8 @@ export interface DigestClosed {
   owner: string;
   status: string;
   updated: string;
+  /** A done work item checked by proof, and the proof on record (SPEC-0018, REQ-294). */
+  proof?: CheckerProof;
 }
 
 export interface DigestReview {
@@ -248,14 +272,21 @@ export function closedBetween(ledger: Ledger, from: string, to: string): DigestC
         r.data.updated >= from &&
         r.data.updated <= to,
     )
-    .map((r) => ({
-      id: r.id,
-      type: r.type,
-      title: r.data.title,
-      owner: personOf(ledger, r),
-      status: r.data.status,
-      updated: r.data.updated,
-    }))
+    .map((r): DigestClosed => {
+      const proof =
+        r.data.status === 'done' && hasProofChecker(ledger, r)
+          ? checkerProof(ledger, r)
+          : undefined;
+      return {
+        id: r.id,
+        type: r.type,
+        title: r.data.title,
+        owner: personOf(ledger, r),
+        status: r.data.status,
+        updated: r.data.updated,
+        ...(proof?.ok ? { proof: proof.proof } : {}),
+      };
+    })
     .sort(byId);
 }
 
@@ -377,7 +408,8 @@ function wipLine(w: DigestWip): string {
 }
 
 function closedLine(c: DigestClosed): string {
-  return `${c.id} ${oneLine(c.title)} (${c.status}, owner ${c.owner}, ${c.updated})`;
+  const mark = c.proof ? `, closed on proof (${oneLine(c.proof.by)})` : '';
+  return `${c.id} ${oneLine(c.title)} (${c.status}, owner ${c.owner}, ${c.updated})${mark}`;
 }
 
 function issueLine(issue: Issue): string {
@@ -434,12 +466,26 @@ export function formatDigest(digest: Digest, ledgerLabel: string): string {
 
 /** A verification counts as a second check when it passed and names someone other than the owner. */
 function hasSecondCheck(ledger: Ledger, record: LedgerRecord<WorkItem>): boolean {
-  const owners = new Set([record.data.owner, personOf(ledger, record)]);
-  return stepSections(record.body).some((section) => {
-    if (section.kind !== 'verification' || section.verdict !== 'pass') return false;
-    const by = /^Verified by:[ \t]*(.*)$/m.exec(section.text)?.[1]?.trim() ?? '';
-    return by.length > 0 && !owners.has(by);
-  });
+  return stepSections(record.body).some(
+    (section) =>
+      section.kind === 'verification' &&
+      section.verdict === 'pass' &&
+      isOtherThanOwner(ledger, record, verifiedByText(section)),
+  );
+}
+
+/** Work items checked by proof and done in the window, by id (SPEC-0018, REQ-294). */
+export function closedOnProof(ledger: Ledger, from: string, to: string): LedgerRecord<WorkItem>[] {
+  return ledger.records
+    .filter(isWorkItem)
+    .filter(
+      (r) =>
+        hasProofChecker(ledger, r) &&
+        r.data.status === 'done' &&
+        r.data.updated >= from &&
+        r.data.updated <= to,
+    )
+    .sort(byId);
 }
 
 /** Low-risk work items done in the window with no passing Verification by someone else (REQ-281). */
@@ -622,7 +668,24 @@ export function reviewPage(
         (r) =>
           `${r.id} ${oneLine(r.data.title)} (owner ${personOf(ledger, r)}, checker ${r.data.checker})`,
       );
-      return [LOW_RISK_CAVEAT, '', ...(list.length > 0 ? bullets(list) : ['None.'])];
+      const mode = checkerMode(ledger);
+      const onProof = closedOnProof(ledger, from, today).map((r) => {
+        const result = checkerProof(ledger, r);
+        const detail = result.ok
+          ? `${result.proof.kind} proof, verified by ${oneLine(result.proof.by)} on ${result.proof.date}`
+          : `no proof on record: ${oneLine(result.reason)}`;
+        return `${r.id} ${oneLine(r.data.title)} (owner ${personOf(ledger, r)}, ${detail})`;
+      });
+      return [
+        LOW_RISK_CAVEAT,
+        '',
+        ...(list.length > 0 ? bullets(list) : ['None.']),
+        '',
+        ...(mode.on && mode.decision !== undefined ? [checkerModeLine(mode.decision), ''] : []),
+        CLOSED_ON_PROOF_HEADING,
+        '',
+        ...(onProof.length > 0 ? bullets(onProof) : ['None.']),
+      ];
     })(),
     // 7. Misses
     bullets([

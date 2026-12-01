@@ -19,6 +19,9 @@ sources:
   - title: "Daily digest and weekly review spec (draft)"
     url: https://github.com/grahamPatico/company-brain/blob/main/docs/specs/review-digest.md
     checked: 2026-11-30
+  - title: "Checker mode and brain guard spec (draft)"
+    url: https://github.com/grahamPatico/company-brain/blob/main/docs/specs/checker-mode.md
+    checked: 2026-11-30
 ---
 
 ## Plain files you own
@@ -78,6 +81,10 @@ A gate is a rule `brain check` enforces. It names the record, the file and the g
 G1 to G3 are part of the Phase 1 spec. G4 and G5 come from the learning loop spec and G6 from the change propagation spec; both specs are still drafts, and the code for them is built.
 
 > **Warning:** If a gate refuses something, that is the system working. Do not edit files by hand to get around it, do not raise a cap to make room, and do not weaken a gate's code or tests. Report the refusal to the person you are working for.
+
+## Checker mode and the guard
+
+Checker mode and `brain guard` are built from a spec that is still a draft (SPEC-0018), so treat them as a preview. **Checker mode** lets a team of one or two name `checker: proof` on standard-risk or low-risk work in place of a second person. Only an accepted decision turns it on: `checker_mode: { decision: <DEC id> }` in `config.yaml` counts only when that decision is `accepted` and carries `gate_change: checker_mode`, and when at most two owners are present. Outward work never takes proof. A person still closes the item, and `brain close` refuses it until a passing Verification by someone or something other than the owner is on record, written by a verifier or by `brain step-verify <id> --run "<command>"` with a command named in its done test. Every item closed on proof is listed in the weekly review and marked in the digest. **`brain guard --base <ref>`** compares the ledger at two git refs and flags a status set to `done`, `approved`, `accepted`, `stopped` or `held`, any `config.yaml` change, a changed done test on started work, a checker switched to `proof`, a lowered risk class and edits to the proposal archive, and fails unless a person listed in `guard.people` made them. It is a speed bump, not a lock: it binds only as a required check on a protected branch, and an agent running under a person's own login looks like that person. A sample workflow is in `examples/guard/`.
 
 ## Date warnings
 

@@ -81,11 +81,22 @@ afterEach(async () => {
 });
 
 describe('mcp server', () => {
-  it('REQ-030 REQ-033 exposes only read and propose tools', async () => {
+  it('REQ-030 REQ-033 REQ-293 exposes only read and propose tools', async () => {
     const { tools } = await client.listTools();
     const names = tools.map((t) => t.name).sort();
     expect(names).toEqual([...TOOL_NAMES].sort());
-    for (const forbidden of ['approve', 'close', 'stop', 'retire', 'gate', 'next']) {
+    // SPEC-0018 adds no tool: checker mode gives no agent a way to verify, close or guard.
+    for (const forbidden of [
+      'approve',
+      'close',
+      'stop',
+      'retire',
+      'gate',
+      'next',
+      'verify',
+      'proof',
+      'guard',
+    ]) {
       expect(names.some((n) => n.includes(forbidden))).toBe(false);
     }
   });

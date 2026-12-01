@@ -1,11 +1,12 @@
 import {
+  PROOF_CHECKER,
   ROLE_PREFIX,
   TERMINAL_STATUSES,
   type RecordType,
   type Surface,
   type WorkItem,
 } from './schemas.js';
-import { checkSteps } from './steps.js';
+import { checkerProof, checkSteps, hasProofChecker, STARTED_STATUSES } from './steps.js';
 import { CONFIG_FILE, type Issue, type Ledger, type LedgerRecord } from './store.js';
 
 export const GATE_NAMES = {
@@ -19,6 +20,7 @@ export const GATE_NAMES = {
   link: 'broken link',
   config: 'config',
   step: 'project step',
+  proof: 'checker proof',
   fresh: 'freshness',
   clock: 'exit clock',
   scope: 'scope lock',
@@ -49,10 +51,71 @@ export function wipCapFor(ledger: Ledger, owner: string): number {
   return entry?.wip_cap ?? ledger.config?.default_wip_cap ?? 3;
 }
 
+/** Checker mode is for a team of one or two: at most this many owners with no `left` date (REQ-289). */
+export const PROOF_MAX_PEOPLE = 2;
+
+/** Whether checker mode is on, the decision it names, and why it is not (SPEC-0018, REQ-289). */
+export interface CheckerModeState {
+  on: boolean;
+  /** The decision id `checker_mode.decision` names, when the key is present. */
+  decision?: string;
+  /** One `config` problem per failed condition. Empty when the key is absent or the mode is on. */
+  problems: Issue[];
+}
+
+/**
+ * Checker mode (SPEC-0018, REQ-289). It is on only when `checker_mode.decision` in config names a
+ * decision record with status `accepted` and `gate_change: checker_mode`, at most two owners have
+ * no `left` date, and no owner's handle is `proof`. Each failed condition is one `config` problem
+ * and the mode counts as off. Nothing but config and that decision turns it on.
+ */
+export function checkerMode(ledger: Ledger): CheckerModeState {
+  const setting = ledger.config?.checker_mode;
+  if (!ledger.config || setting === undefined) return { on: false, problems: [] };
+  const { decision } = setting;
+  const problems: string[] = [];
+  const record = ledger.records.find((r) => r.id === decision);
+  if (record === undefined) {
+    problems.push(`checker_mode names ${decision}, which does not exist`);
+  } else if (record.data.type !== 'decision') {
+    problems.push(`checker_mode names ${decision}, which is a ${record.type}, not a decision`);
+  } else {
+    if (record.data.status !== 'accepted') {
+      problems.push(
+        `checker_mode names ${decision}, which is ${record.data.status}; a person accepts it first`,
+      );
+    }
+    if (record.data.gate_change !== 'checker_mode') {
+      problems.push(
+        `checker_mode names ${decision}, which does not carry gate_change: checker_mode`,
+      );
+    }
+  }
+  const present = ledger.config.owners.filter((o) => o.left === undefined);
+  if (present.length > PROOF_MAX_PEOPLE) {
+    problems.push(
+      `checker mode is for a team of at most ${String(PROOF_MAX_PEOPLE)} people, and ${String(present.length)} owners have no left date; name a second person as checker instead`,
+    );
+  }
+  if (ledger.config.owners.some((o) => o.handle === PROOF_CHECKER)) {
+    problems.push(`an owner's handle is ${PROOF_CHECKER}, which is reserved for checker mode`);
+  }
+  return {
+    on: problems.length === 0,
+    decision,
+    problems: problems.map((message) => ({
+      gate: 'config',
+      file: CONFIG_FILE,
+      message: `${message}; checker mode is off`,
+    })),
+  };
+}
+
 /** G1 one owner: every record has an owner listed in config; checkers are known and not the owner. */
 export function checkOneOwner(ledger: Ledger): Issue[] {
   if (!ledger.config) return [];
   const known = new Set(ledger.config.owners.map((o) => o.handle));
+  const modeOn = checkerMode(ledger).on;
   const issues: Issue[] = [];
   for (const role of ledger.config.roles ?? []) {
     if (!known.has(role.holder)) {
@@ -73,7 +136,10 @@ export function checkOneOwner(ledger: Ledger): Issue[] {
   };
   for (const record of ledger.records) {
     const { owner } = record.data;
-    const ownerProblem = unknown(owner);
+    const ownerProblem =
+      modeOn && owner === PROOF_CHECKER
+        ? `${PROOF_CHECKER} is the reserved checker value of checker mode; an owner is a person`
+        : unknown(owner);
     if (ownerProblem) {
       issues.push({
         gate: 'G1',
@@ -103,6 +169,26 @@ export function checkOneOwner(ledger: Ledger): Issue[] {
     }
     if (isWorkItem(record)) {
       const { checker, risk_class: riskClass } = record.data;
+      if (checker === PROOF_CHECKER && !known.has(PROOF_CHECKER)) {
+        // SPEC-0018, REQ-290: proof stands in for the checker only with the mode on, and never on
+        // outward work. One problem per item, never two.
+        if (!modeOn) {
+          issues.push({
+            gate: 'G1',
+            id: record.id,
+            file: record.file,
+            message: `checker ${PROOF_CHECKER} is not listed in ${CONFIG_FILE} owners (checker mode is off)`,
+          });
+        } else if (riskClass === 'outward') {
+          issues.push({
+            gate: 'G1',
+            id: record.id,
+            file: record.file,
+            message: `risk_class outward needs a second named person as checker; proof never stands in for outward work`,
+          });
+        }
+        continue;
+      }
       const checkerProblem = unknown(checker);
       if (checkerProblem) {
         issues.push({
@@ -311,7 +397,10 @@ export function checkNoOrphans(ledger: Ledger): Issue[] {
   for (const record of ledger.records) {
     if (!isLive(record)) continue;
     const refs: [string, string][] = [['owner', record.data.owner]];
-    if (isWorkItem(record)) refs.push(['checker', record.data.checker]);
+    // The reserved checker proof (SPEC-0018) is not a person, so it never leaves.
+    if (isWorkItem(record) && record.data.checker !== PROOF_CHECKER) {
+      refs.push(['checker', record.data.checker]);
+    }
     for (const [field, ref] of refs) {
       // A role whose holder left is reported once, on config, above.
       if (ref.startsWith(ROLE_PREFIX)) continue;
@@ -388,10 +477,37 @@ export function checkInSync(ledger: Ledger, today?: string): Issue[] {
   return issues;
 }
 
+/**
+ * The checker proof check (SPEC-0018, REQ-293), with the mode on only: a work item checked by
+ * proof that has started needs a done test, and one that is done needs proof on record.
+ */
+export function checkProof(ledger: Ledger): Issue[] {
+  if (!checkerMode(ledger).on) return [];
+  const issues: Issue[] = [];
+  for (const record of ledger.records) {
+    if (!hasProofChecker(ledger, record) || !STARTED_STATUSES.has(record.data.status)) continue;
+    const where = { gate: 'proof' as const, id: record.id, file: record.file };
+    if (record.data.done_test === undefined) {
+      issues.push({
+        ...where,
+        message: `an item checked by proof that is ${record.data.status} needs a done_test to measure proof against`,
+      });
+    }
+    if (record.data.status === 'done') {
+      const proof = checkerProof(ledger, record);
+      if (!proof.ok) {
+        issues.push({ ...where, message: `done with checker proof, but ${proof.reason}` });
+      }
+    }
+  }
+  return issues;
+}
+
 /** Run every check over a loaded ledger: load problems, schema, links, gates G1 to G6 and step rules. */
 export function checkLedger(ledger: Ledger, today?: string): Issue[] {
   return [
     ...ledger.loadIssues,
+    ...checkerMode(ledger).problems,
     ...checkLinks(ledger),
     ...checkOneOwner(ledger),
     ...checkSpecFirst(ledger),
@@ -400,6 +516,7 @@ export function checkLedger(ledger: Ledger, today?: string): Issue[] {
     ...checkNoOrphans(ledger),
     ...checkInSync(ledger, today),
     ...checkSteps(ledger),
+    ...checkProof(ledger),
   ];
 }
 

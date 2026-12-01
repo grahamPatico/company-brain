@@ -85,6 +85,10 @@ If a gate refuses something, that is the system working. Do not edit files by ha
 
 `brain digest` (SPEC-0017, draft) prints what needs a look today: proposals waiting, check problems, late and stalled work, surfaces out of sync, date warnings, WIP against caps, what closed and whether a review was held. It only reads and always exits 0; agents may run it or read `ledger://digest`. `brain review` prepares the weekly review page: one review record with status `prepared` and at most one `metrics.jsonl` line a week. A person holds the review, sets the record to `held` and records decisions as DEC records. An agent never sets a review to `held`, and leaves `brain review` to a person unless that person asks for it (who may run it is still an open question in the spec).
 
+## Checker mode and the guard
+
+Checker mode (SPEC-0018, draft) lets a team of one or two use `checker: proof` on standard-risk or low-risk work in place of a second person; only an accepted decision named in `config.yaml` turns it on, and a person still closes the item once a passing Verification by someone or something other than the owner is on record. `brain guard --base <ref>` flags statuses an agent never sets, any `config.yaml` change, a changed done test on started work, a checker switched to `proof`, a lowered risk class and edits to the proposal archive. It is a speed bump, not a lock. Run `brain guard --base <main>` before you hand work back, and if it lists anything, leave it for a person. Never edit `checker_mode` or `guard` in `config.yaml`, and never change a decision's status.
+
 ## Hard rules
 
 - **Never approve your own work.** Do not set a spec to `approved`, a decision to `accepted`, or a work item to `done` or `stopped` for work you did or were assigned. Do not approve or merge pull requests. A person who is not the owner checks the work.

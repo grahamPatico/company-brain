@@ -94,6 +94,12 @@ export const roleName = z.string().regex(ROLE_NAME_RE, {
 /** The prefix that marks an owner or checker as a role rather than a person. */
 export const ROLE_PREFIX = 'role:';
 
+/**
+ * The reserved checker value of checker mode (SPEC-0018, REQ-290): recorded proof stands in for a
+ * second person. It is not a person and not a role, so it is never valid as an owner.
+ */
+export const PROOF_CHECKER = 'proof';
+
 /** An owner or checker: a person's handle, or `role:<name>` for a role held by one person. */
 export const ownerRef = z
   .string()
@@ -238,6 +244,11 @@ export const decisionSchema = z.strictObject({
   decided_by: handle,
   date: isoDate,
   supersedes: idOf('DEC').optional(),
+  /**
+   * What gate change this decision is (SPEC-0018, REQ-288). Only `checker_mode` exists: a ledger's
+   * checker mode counts as on only when it names an accepted decision that carries this field.
+   */
+  gate_change: z.literal('checker_mode').optional(),
 });
 
 export const factSchema = z.strictObject({
@@ -417,6 +428,7 @@ export const FIELD_ORDER: readonly string[] = [
   'decided_by',
   'date',
   'supersedes',
+  'gate_change',
   'source',
   'source_date',
   'grade',

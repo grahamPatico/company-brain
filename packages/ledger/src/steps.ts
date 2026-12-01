@@ -1,5 +1,11 @@
-import type { WorkItem } from './schemas.js';
+import { PROOF_CHECKER, ROLE_PREFIX, type WorkItem } from './schemas.js';
 import type { Issue, Ledger, LedgerRecord } from './store.js';
+
+/**
+ * Statuses that mean work has started, so its done test is fixed (REQ-165). The proposal warning
+ * and the guard's `done-test` rule (SPEC-0018, REQ-295) use this one set.
+ */
+export const STARTED_STATUSES: ReadonlySet<string> = new Set(['active', 'blocked', 'done']);
 
 /** The size limit for one step when config gives none (SPEC-0011, REQ-161). */
 export const DEFAULT_STEP_MAX_MINUTES = 240;
@@ -181,6 +187,108 @@ export function checkSteps(ledger: Ledger): Issue[] {
     }
   }
   return issues;
+}
+
+/** The `Verified by:` text of a Verification section, trimmed; empty when there is none. */
+export function verifiedByText(section: StepSection): string {
+  return /^Verified by:(.*)$/m.exec(section.text)?.[1]?.trim() ?? '';
+}
+
+/**
+ * True when a `Verified by:` label names someone or something other than the owner: not empty,
+ * not the reserved value `proof`, not the owner's handle or role, and not the person behind the
+ * owner's role. Shared by the low-risk list (REQ-281) and checker proof (SPEC-0018, REQ-291).
+ */
+export function isOtherThanOwner(ledger: Ledger, record: LedgerRecord, by: string): boolean {
+  // Handles are compared trimmed and ignoring case: `Ana` names the owner `ana`. The label is
+  // still only a label, not an identity.
+  const label = by.trim().toLowerCase();
+  if (label.length === 0 || label === PROOF_CHECKER) return false;
+  const { owner } = record.data;
+  const person = owner.startsWith(ROLE_PREFIX)
+    ? ledger.config?.roles?.find((r) => r.name === owner.slice(ROLE_PREFIX.length))?.holder
+    : owner;
+  return label !== owner.trim().toLowerCase() && label !== person?.trim().toLowerCase();
+}
+
+/** Which kind of proof a Verification is (SPEC-0018): a verifier session or a command run. */
+export type ProofKind = 'verifier' | 'command';
+
+/** The label `brain step-verify --run` writes, by where it ran (REQ-292). */
+export const COMMAND_LABELS = { ci: 'command (ci)', local: 'command (local)' } as const;
+
+/**
+ * True for a `Verified by:` label that only a command run may write: it starts with `command (`,
+ * ignoring case and spacing. A typed verdict may not use it ("Nobody types the verdict").
+ */
+export function isCommandLabel(by: string): boolean {
+  return /^command\s*\(/i.test(by.trim());
+}
+
+/** Recorded proof that stands in for a second person (SPEC-0018, REQ-291). */
+export interface CheckerProof {
+  kind: ProofKind;
+  /** The `Verified by:` text. */
+  by: string;
+  /** The date of the Verification. */
+  date: string;
+}
+
+export type CheckerProofResult = { ok: true; proof: CheckerProof } | { ok: false; reason: string };
+
+/**
+ * The proof on record for a work item, or the reason there is none (REQ-291). Proof holds when
+ * the latest Verification says pass, is not older than the latest Step report (when there is
+ * one), and names someone or something other than the owner.
+ */
+export function checkerProof(ledger: Ledger, record: LedgerRecord): CheckerProofResult {
+  const proof = stepProof(record.body);
+  const last = proof.lastVerification;
+  if (last === undefined) {
+    return {
+      ok: false,
+      reason:
+        'it has no Verification; a verifier writes one with "brain step-verify", or the done test command is run with "brain step-verify --run"',
+    };
+  }
+  if (proof.lastReport !== undefined && proof.waiting) {
+    return {
+      ok: false,
+      reason: `its latest Step report (${proof.lastReport.date}) has no Verification after it`,
+    };
+  }
+  if (last.verdict !== 'pass') {
+    return { ok: false, reason: `its latest Verification (${last.date}) does not say pass` };
+  }
+  const by = verifiedByText(last);
+  if (!isOtherThanOwner(ledger, record, by)) {
+    return {
+      ok: false,
+      reason:
+        by.length === 0
+          ? `its latest Verification (${last.date}) names no verifier`
+          : `its latest Verification (${last.date}) is by ${by}, which is the owner or the word proof, not someone or something else`,
+    };
+  }
+  const kind: ProofKind = isCommandLabel(by) ? 'command' : 'verifier';
+  return { ok: true, proof: { kind, by, date: last.date } };
+}
+
+/**
+ * True when a work item names the reserved checker `proof` (SPEC-0018) and `proof` is not the
+ * handle of a listed owner. A ledger that lists a real person with the handle `proof` (valid
+ * before checker mode, and a config problem only once the mode is asked for) keeps checking that
+ * person as a named checker, as G1 does.
+ */
+export function hasProofChecker(
+  ledger: Ledger,
+  record: LedgerRecord,
+): record is LedgerRecord<WorkItem> {
+  return (
+    record.data.type === 'work_item' &&
+    record.data.checker === PROOF_CHECKER &&
+    !(ledger.config?.owners ?? []).some((o) => o.handle === PROOF_CHECKER)
+  );
 }
 
 /** Make text safe to append inside a step section: no line can pose as a section heading. */

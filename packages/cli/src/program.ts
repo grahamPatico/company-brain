@@ -1,3 +1,4 @@
+import { execFile, spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -66,7 +67,11 @@ import {
   buildDigest,
   formatDigest,
   prepareReview,
+  commandForVerification,
+  verifyByCommand,
+  type CommandRun,
 } from '@company-brain/ledger';
+import { formatGuard, GuardUsageError, runGuard } from './guard.js';
 import { Command, CommanderError, Option } from 'commander';
 import { parse as parseYaml } from 'yaml';
 
@@ -964,18 +969,55 @@ export function createProgram(context: RunContext = {}): Command {
 
   program
     .command('step-verify')
-    .description('append a Verification (pass or fail) to a step; it never changes status')
+    .description(
+      'append a Verification (pass or fail) to a step, or to a work item checked by proof; it never changes status',
+    )
     .argument('<id>', 'step id')
-    .requiredOption('--verdict <verdict>', 'pass or fail')
-    .requiredOption('--by <label>', 'who or what verified it')
+    .option('--verdict <verdict>', 'pass or fail')
+    .option('--by <label>', 'who or what verified it')
     .option('--note <text>', 'the evidence: what was run or inspected and what it showed')
+    .option(
+      '--run <command>',
+      'run a command named word for word in backticks in the done test; the exit code gives the verdict (not with --verdict or --by)',
+    )
     .option('--json', 'print the record as JSON')
     .action(
-      async (id: string, opts: { verdict: string; by: string; note?: string; json?: boolean }) => {
-        if (opts.verdict !== 'pass' && opts.verdict !== 'fail') {
-          throw new UsageError('--verdict must be pass or fail');
-        }
+      async (
+        id: string,
+        opts: { verdict?: string; by?: string; note?: string; run?: string; json?: boolean },
+      ) => {
         const { root, options } = globals();
+        if (opts.run !== undefined) {
+          if (opts.verdict !== undefined || opts.by !== undefined || opts.note !== undefined) {
+            throw new UsageError(
+              '--run takes its verdict from the exit code; do not pass --verdict, --by or --note with it',
+            );
+          }
+          // Refused before anything runs unless the done test names the command (REQ-292).
+          const command = await commandForVerification(root, id, opts.run);
+          const ran = await runCommand(command, cwd);
+          const result = await verifyByCommand(
+            root,
+            id,
+            { ...ran, ci: env.CI === 'true' },
+            options,
+          );
+          const verdict = ran.exitCode === 0 ? 'pass' : 'fail';
+          if (opts.json) report(result, 'Verified', true);
+          else
+            println(
+              `Ran the done test command (exit code ${String(ran.exitCode)}) and added a Verification (${verdict}) to ${result.id} (${result.file}); ${
+                verdict === 'pass'
+                  ? 'a person reads it and closes the item.'
+                  : 'the item goes back to a worker.'
+              }`,
+            );
+          return;
+        }
+        if (opts.verdict !== 'pass' && opts.verdict !== 'fail') {
+          throw new UsageError('--verdict must be pass or fail (or use --run)');
+        }
+        if (opts.by === undefined) throw new UsageError('--by is required with --verdict');
         const evidence = opts.note ?? 'Ran the done test as written.';
         const result = await verifyStep(root, id, opts.verdict, opts.by, evidence, options);
         if (opts.json) report(result, 'Verified', true);
@@ -1240,6 +1282,35 @@ export function createProgram(context: RunContext = {}): Command {
       },
     );
 
+  // SPEC-0018 (draft): the guard only reads two git refs and exits 0, 1 or 2 (REQ-297 to REQ-299).
+  program
+    .command('guard')
+    .description(
+      'list guarded ledger changes between two git refs (statuses an agent never sets, config, started done tests, checker proof, risk class, the proposal archive); exits 1 unless each was made by a listed person; reads only',
+    )
+    .requiredOption('--base <ref>', 'the ref the change goes into, such as main')
+    .option('--head <ref>', 'the ref with the change', 'HEAD')
+    .option('--actor <login>', 'the code host login that opened the change')
+    .option('--json', 'print JSON')
+    .action(async (opts: { base: string; head: string; actor?: string; json?: boolean }) => {
+      let result;
+      try {
+        result = await runGuard({
+          cwd,
+          ledger: label(),
+          base: opts.base,
+          head: opts.head,
+          ...(opts.actor !== undefined ? { actor: opts.actor } : {}),
+        });
+      } catch (error) {
+        if (error instanceof GuardUsageError) throw new UsageError(error.message);
+        throw error;
+      }
+      if (opts.json) println(JSON.stringify(result, null, 2));
+      else out(formatGuard(result));
+      if (result.failed) throw new CheckFailed();
+    });
+
   program
     .command('app')
     .description('open the workspace: a local web app for today, triage, routines and knowledge')
@@ -1257,6 +1328,42 @@ export function createProgram(context: RunContext = {}): Command {
     });
 
   return program;
+}
+
+/** The commit checked out in a directory, or undefined outside a git repository. */
+function currentCommit(dir: string): Promise<string | undefined> {
+  return new Promise((done) => {
+    execFile('git', ['rev-parse', 'HEAD'], { cwd: dir, encoding: 'utf8' }, (error, stdout) => {
+      const sha = stdout.trim();
+      done(error || !/^[0-9a-f]{7,64}$/.test(sha) ? undefined : sha);
+    });
+  });
+}
+
+/**
+ * Run a done test command (already checked against the done test) in a shell in `dir`, and keep
+ * its exit code and combined output (REQ-292).
+ */
+async function runCommand(command: string, dir: string): Promise<Omit<CommandRun, 'ci'>> {
+  const commit = await currentCommit(dir);
+  const { exitCode, output } = await new Promise<{ exitCode: number; output: string }>((done) => {
+    let text = '';
+    const child = spawn(command, { cwd: dir, shell: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    const keep = (chunk: Buffer): void => {
+      text += chunk.toString('utf8');
+      // Only the tail is kept as evidence; do not hold unbounded output.
+      if (text.length > 1_000_000) text = text.slice(-500_000);
+    };
+    child.stdout.on('data', keep);
+    child.stderr.on('data', keep);
+    child.on('error', (error) => {
+      done({ exitCode: 127, output: `${text}\n${error.message}` });
+    });
+    child.on('close', (code) => {
+      done({ exitCode: code ?? 1, output: text });
+    });
+  });
+  return { command, exitCode, output, ...(commit !== undefined ? { commit } : {}) };
 }
 
 class CheckFailed extends Error {
