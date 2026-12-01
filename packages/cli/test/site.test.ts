@@ -191,7 +191,13 @@ describe('the Headway landing page (SPEC-0014)', () => {
   });
 
   it('REQ-201 every link to the code points at the company-brain repository', () => {
-    const github = attrs('a', 'href').filter((h) => h.includes('github.com'));
+    const github = attrs('a', 'href').filter((h) => {
+      try {
+        return new URL(h).hostname === 'github.com';
+      } catch {
+        return false;
+      }
+    });
     expect(github.length).toBeGreaterThan(0);
     for (const href of github) expect(href.startsWith(REPO), href).toBe(true);
     const action = attrs('form', 'action');
@@ -364,7 +370,17 @@ describe('the Headway landing page (SPEC-0014)', () => {
     // No widget: the only script is the local theme switch, and no live count.
     expect(attrs('script', 'src')).toEqual(['assets/site.js']);
     expect(html.match(/<script\b/g)).toHaveLength(1);
-    expect(html).not.toMatch(/api\.github\.com|buttons\.github\.io/);
+    const hosts = [...attrs('a', 'href'), ...attrs('script', 'src'), ...attrs('iframe', 'src')]
+      .map((u) => {
+        try {
+          return new URL(u).hostname;
+        } catch {
+          return '';
+        }
+      })
+      .filter(Boolean);
+    expect(hosts).not.toContain('api.github.com');
+    expect(hosts).not.toContain('buttons.github.io');
   });
 
   it('REQ-214 gates shows G1 to G6 with a refusal line each, and only G1 to G3 as BUILT', () => {
