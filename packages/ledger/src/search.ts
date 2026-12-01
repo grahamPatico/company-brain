@@ -175,7 +175,7 @@ function docOf(ledger: Ledger, record: LedgerRecord): Doc {
   const headings: string[] = [];
   const lines: string[] = [];
   for (const line of record.body.split(/\r?\n/)) {
-    const heading = /^#{1,6}\s+(.*)$/.exec(line);
+    const heading = /^#{1,6}[ \t]+(\S.*)$/.exec(line);
     if (heading) headings.push(heading[1] ?? '');
     else lines.push(line);
   }
@@ -528,7 +528,7 @@ export function searchIndex(
   );
   const limit = searchLimit(options.limit);
   const hits = candidates.slice(0, limit).map(({ doc: d, score, entry: doc }): SearchHit => {
-    let match: SearchMatch = 'title';
+    let match: SearchMatch;
     if ((idBonus[d] ?? 0) > 0) match = 'id';
     else {
       let bestGroup = TITLE;
