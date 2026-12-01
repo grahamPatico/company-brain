@@ -46,8 +46,8 @@ export const configSchema = z.strictObject({
 
 export type LedgerConfig = z.infer<typeof configSchema>;
 
-/** Which rule a problem breaks. G1 to G3 are the Phase 1 gates; G4 and G5 are SPEC-0003. */
-export type IssueGate = 'G1' | 'G2' | 'G3' | 'G4' | 'G5' | 'schema' | 'link' | 'config';
+/** Which rule a problem breaks. G1 to G3 are the Phase 1 gates; G4 and G5 are SPEC-0003; G6 is SPEC-0004. */
+export type IssueGate = 'G1' | 'G2' | 'G3' | 'G4' | 'G5' | 'G6' | 'schema' | 'link' | 'config';
 
 export interface Issue {
   gate: IssueGate;

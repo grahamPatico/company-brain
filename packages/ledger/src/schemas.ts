@@ -18,6 +18,7 @@ export const RECORD_TYPES = [
   'fact',
   'review',
   'miss',
+  'surface',
 ] as const;
 
 export type RecordType = (typeof RECORD_TYPES)[number];
@@ -36,6 +37,7 @@ export const DECISION_STATUSES = ['proposed', 'accepted', 'superseded'] as const
 export const FACT_STATUSES = ['current', 'retired'] as const;
 export const REVIEW_STATUSES = ['held'] as const;
 export const MISS_STATUSES = ['open', 'closed'] as const;
+export const SURFACE_STATUSES = ['active', 'retired'] as const;
 
 /** Statuses that end a record's life. Every other status is live and needs a present owner. */
 export const TERMINAL_STATUSES: ReadonlySet<string> = new Set([
@@ -199,7 +201,7 @@ export const factSchema = z.strictObject({
 
 const anyId = z
   .string()
-  .regex(/^(GOAL|WI|SPEC|DEC|FACT|REV|MISS)-\d{4,}$/, { error: 'must be a record id' });
+  .regex(/^(GOAL|WI|SPEC|DEC|FACT|REV|MISS|SURF)-\d{4,}$/, { error: 'must be a record id' });
 
 export const reviewSchema = z.strictObject({
   id: idOf('REV'),
@@ -227,6 +229,16 @@ export const missSchema = z.strictObject({
     .optional(),
 });
 
+export const surfaceSchema = z.strictObject({
+  id: idOf('SURF'),
+  type: z.literal('surface'),
+  ...common,
+  status: z.enum(SURFACE_STATUSES),
+  location: nonEmpty,
+  cites: z.array(idOf('FACT')).min(1, { error: 'must cite at least one fact' }),
+  verified: isoDate,
+});
+
 export type Goal = z.infer<typeof goalSchema>;
 export type WorkItem = z.infer<typeof workItemSchema>;
 export type Spec = z.infer<typeof specSchema>;
@@ -234,7 +246,8 @@ export type Decision = z.infer<typeof decisionSchema>;
 export type Fact = z.infer<typeof factSchema>;
 export type Review = z.infer<typeof reviewSchema>;
 export type Miss = z.infer<typeof missSchema>;
-export type RecordData = Goal | WorkItem | Spec | Decision | Fact | Review | Miss;
+export type Surface = z.infer<typeof surfaceSchema>;
+export type RecordData = Goal | WorkItem | Spec | Decision | Fact | Review | Miss | Surface;
 
 export const SCHEMAS = {
   goal: goalSchema,
@@ -244,6 +257,7 @@ export const SCHEMAS = {
   fact: factSchema,
   review: reviewSchema,
   miss: missSchema,
+  surface: surfaceSchema,
 } as const satisfies Record<RecordType, z.ZodType>;
 
 export const TYPE_INFO: Readonly<Record<RecordType, RecordTypeInfo>> = {
@@ -296,6 +310,13 @@ export const TYPE_INFO: Readonly<Record<RecordType, RecordTypeInfo>> = {
     defaultStatus: 'open',
     statuses: MISS_STATUSES,
   },
+  surface: {
+    type: 'surface',
+    prefix: 'SURF',
+    folder: 'surfaces',
+    defaultStatus: 'active',
+    statuses: SURFACE_STATUSES,
+  },
 };
 
 export function isRecordType(value: unknown): value is RecordType {
@@ -344,6 +365,9 @@ export const FIELD_ORDER: readonly string[] = [
   'rule_change',
   'repeat_of',
   'check',
+  'location',
+  'cites',
+  'verified',
 ];
 
 export interface FieldIssue {

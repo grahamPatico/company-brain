@@ -1,4 +1,10 @@
-import { ROLE_PREFIX, TERMINAL_STATUSES, type RecordType, type WorkItem } from './schemas.js';
+import {
+  ROLE_PREFIX,
+  TERMINAL_STATUSES,
+  type RecordType,
+  type Surface,
+  type WorkItem,
+} from './schemas.js';
 import { CONFIG_FILE, type Issue, type Ledger, type LedgerRecord } from './store.js';
 
 export const GATE_NAMES = {
@@ -7,6 +13,7 @@ export const GATE_NAMES = {
   G3: 'WIP cap',
   G4: 'fix in place',
   G5: 'no orphans',
+  G6: 'in sync',
   schema: 'schema',
   link: 'broken link',
   config: 'config',
@@ -209,6 +216,21 @@ export function checkLinks(ledger: Ledger): Issue[] {
         });
       }
     }
+    if (record.data.type === 'surface') {
+      for (const target of record.data.cites) {
+        const found = byId.get(target);
+        if (found?.type !== 'fact') {
+          issues.push({
+            gate: 'link',
+            id: record.id,
+            file: record.file,
+            message: found
+              ? `cites ${target}, which is a ${found.type}, not a fact`
+              : `cites ${target}, which does not exist`,
+          });
+        }
+      }
+    }
     if (record.data.type === 'review') {
       for (const target of record.data.closed) {
         if (!byId.has(target)) {
@@ -282,8 +304,67 @@ export function checkNoOrphans(ledger: Ledger): Issue[] {
   return issues;
 }
 
-/** Run every check over a loaded ledger: load problems, schema, links and gates G1 to G5. */
-export function checkLedger(ledger: Ledger): Issue[] {
+/** Whole days from one YYYY-MM-DD date to a later one. */
+export function daysBetween(from: string, to: string): number {
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
+}
+
+/** One fact a surface is out of sync with, and since when. */
+export interface StaleCite {
+  fact: string;
+  /** The fact's `updated` date, or undefined when the fact is retired. */
+  changed?: string;
+  retired: boolean;
+}
+
+/** The cited facts that changed after the surface was last verified, or were retired. */
+export function staleCites(ledger: Ledger, surface: LedgerRecord<Surface>): StaleCite[] {
+  const out: StaleCite[] = [];
+  for (const id of surface.data.cites) {
+    const fact = ledger.records.find((r) => r.id === id);
+    if (fact?.data.type !== 'fact') continue; // reported by the link check
+    if (fact.data.status === 'retired') out.push({ fact: id, retired: true });
+    else if (fact.data.updated > surface.data.verified)
+      out.push({ fact: id, changed: fact.data.updated, retired: false });
+  }
+  return out;
+}
+
+/** Days a surface has been out of sync: since the earliest cited change after it was verified. */
+export function daysOutOfSync(stale: StaleCite[], today: string): number {
+  const dates = stale.flatMap((s) => (s.changed ? [s.changed] : []));
+  if (dates.length === 0) return 0;
+  return Math.max(0, daysBetween(dates.sort()[0] ?? today, today));
+}
+
+/** G6 in sync: an active surface matches the current version of every fact it cites. */
+export function checkInSync(ledger: Ledger, today?: string): Issue[] {
+  const issues: Issue[] = [];
+  for (const record of ledger.records) {
+    if (record.data.type !== 'surface' || record.data.status !== 'active') continue;
+    const surface = record as LedgerRecord<Surface>;
+    for (const stale of staleCites(ledger, surface)) {
+      const since =
+        stale.changed === undefined
+          ? `${stale.fact} is retired; cite the fact that replaced it`
+          : `${stale.fact} changed on ${stale.changed}, after this surface was verified on ${surface.data.verified}${
+              today
+                ? ` (${String(Math.max(0, daysBetween(stale.changed, today)))} days out of sync)`
+                : ''
+            }`;
+      issues.push({
+        gate: 'G6',
+        id: record.id,
+        file: record.file,
+        message: `${surface.data.location}: ${since}; update it, then run "brain verify ${record.id}"`,
+      });
+    }
+  }
+  return issues;
+}
+
+/** Run every check over a loaded ledger: load problems, schema, links and gates G1 to G6. */
+export function checkLedger(ledger: Ledger, today?: string): Issue[] {
   return [
     ...ledger.loadIssues,
     ...checkLinks(ledger),
@@ -292,6 +373,7 @@ export function checkLedger(ledger: Ledger): Issue[] {
     ...checkWipCap(ledger),
     ...checkFixInPlace(ledger),
     ...checkNoOrphans(ledger),
+    ...checkInSync(ledger, today),
   ];
 }
 

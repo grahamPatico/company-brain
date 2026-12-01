@@ -6,8 +6,17 @@ import {
   closeRecord,
   createRecord,
   formatIssue,
+  changeFact,
   GateError,
   handoffRecords,
+  impactOf,
+  metricsHistory,
+  metricsSnapshot,
+  recordMetrics,
+  timeline,
+  todayIso,
+  verifySurface,
+  type Impact,
   initLedger,
   isIsoDate,
   isRecordType,
@@ -354,6 +363,154 @@ export function createProgram(context: RunContext = {}): Command {
       for (const r of results) println(`  ${r.id} (${r.file})`);
     });
 
+  const printImpact = (impact: Impact): void => {
+    if (impact.surfaces.length === 0) {
+      println(`No active surface cites ${impact.fact}.`);
+      return;
+    }
+    println(`${String(impact.surfaces.length)} surface(s) cite ${impact.fact}:`);
+    for (const row of impact.surfaces) {
+      const state = row.inSync ? 'in sync' : `OUT OF SYNC ${String(row.daysOutOfSync)} day(s)`;
+      println(`  ${row.id}  ${state.padEnd(22)} ${row.person.padEnd(14)} ${row.location}`);
+    }
+    if (impact.notify.length > 0) {
+      println('Tell:');
+      for (const n of impact.notify) println(`  ${n.person}: ${n.surfaces.join(', ')}`);
+    }
+  };
+
+  program
+    .command('change')
+    .description(
+      "change a fact's claim, keep the old one in its body, and list who must update what",
+    )
+    .argument('<id>', 'FACT id')
+    .requiredOption('--title <claim>', 'the new claim')
+    .requiredOption('--reason <text>', 'why it changed')
+    .option('--set <key=value>', 'other fact fields, such as source or grade', collect, [])
+    .option('--json', 'print the result as JSON')
+    .action(
+      async (
+        id: string,
+        opts: { title: string; reason: string; set: string[]; json?: boolean },
+      ) => {
+        const { root, options } = globals();
+        const { result, impact } = await changeFact(
+          root,
+          id,
+          { title: opts.title, reason: opts.reason, fields: parseAssignments(opts.set) },
+          options,
+        );
+        if (opts.json) {
+          println(JSON.stringify({ id: result.id, file: result.file, impact }, null, 2));
+          return;
+        }
+        println(`Changed ${result.id} (${result.file}): ${result.data.title}`);
+        printImpact(impact);
+      },
+    );
+
+  program
+    .command('impact')
+    .description('list every surface that repeats a fact and whether it is in sync; writes nothing')
+    .argument('<id>', 'FACT id')
+    .option('--json', 'print JSON')
+    .action(async (id: string, opts: { json?: boolean }) => {
+      const { root, options } = globals();
+      const impact = impactOf(await loadLedger(root), id, options.today ?? todayIso());
+      if (opts.json) println(JSON.stringify(impact, null, 2));
+      else printImpact(impact);
+    });
+
+  program
+    .command('verify')
+    .description('record that a surface was checked against the facts it cites today')
+    .argument('<id>', 'SURF id')
+    .option('--note <text>', 'what was checked or changed')
+    .option('--json', 'print the record as JSON')
+    .action(async (id: string, opts: { note?: string; json?: boolean }) => {
+      const { root, options } = globals();
+      report(await verifySurface(root, id, opts.note ?? '', options), 'Verified', opts.json);
+    });
+
+  program
+    .command('timeline')
+    .description('dated events, oldest first: created, changed, verified, stopped, handed off')
+    .option('--since <date>', 'only events on or after this date')
+    .option('--id <id>', 'only this record')
+    .option('--json', 'print JSON')
+    .action(async (opts: { since?: string; id?: string; json?: boolean }) => {
+      if (opts.since !== undefined && !isIsoDate(opts.since)) {
+        throw new UsageError('--since must be YYYY-MM-DD');
+      }
+      const { root } = globals();
+      const events = timeline(await loadLedger(root), {
+        ...(opts.since !== undefined ? { since: opts.since } : {}),
+        ...(opts.id !== undefined ? { id: opts.id } : {}),
+      });
+      if (opts.json) {
+        println(JSON.stringify(events, null, 2));
+        return;
+      }
+      if (events.length === 0) println('No events.');
+      for (const e of events)
+        println(`${e.date}  ${e.id.padEnd(10)} ${e.kind.padEnd(10)} ${e.text}`);
+    });
+
+  program
+    .command('metrics')
+    .description('a snapshot of the ledger: work, WIP, surfaces in sync, misses and check problems')
+    .option('--json', 'print JSON')
+    .option('--record', 'append the snapshot to metrics.jsonl in the ledger')
+    .option('--history', 'print one row per recorded snapshot')
+    .action(async (opts: { json?: boolean; record?: boolean; history?: boolean }) => {
+      const { root, options } = globals();
+      if (opts.history) {
+        const rows = await metricsHistory(root);
+        if (opts.json) {
+          println(JSON.stringify(rows, null, 2));
+          return;
+        }
+        if (rows.length === 0) {
+          println('No snapshots recorded yet; run "brain metrics --record".');
+          return;
+        }
+        println(
+          'date        open  overdue  out-of-sync  oldest-days  open-misses  repeat-rate  problems',
+        );
+        for (const r of rows) {
+          const problems = Object.values(r.issues).reduce((a, b) => (a ?? 0) + (b ?? 0), 0) ?? 0;
+          println(
+            `${r.date}  ${String(r.work.open).padStart(4)}  ${String(r.work.overdue).padStart(7)}  ${String(r.surfaces.outOfSync).padStart(11)}  ${String(r.surfaces.oldestDaysOutOfSync).padStart(11)}  ${String(r.misses.open).padStart(11)}  ${String(r.misses.repeatRate).padStart(11)}  ${String(problems).padStart(8)}`,
+          );
+        }
+        return;
+      }
+      const snap = metricsSnapshot(await loadLedger(root), options.today ?? todayIso());
+      if (opts.record) await recordMetrics(root, snap);
+      if (opts.json) {
+        println(JSON.stringify(snap, null, 2));
+      } else {
+        println(`Metrics for ${label()} on ${snap.date}`);
+        println(
+          `  work: ${String(snap.work.open)} open, ${String(snap.work.active)} active, ${String(snap.work.overdue)} overdue${snap.work.overdueIds.length ? ` (${snap.work.overdueIds.join(', ')})` : ''}`,
+        );
+        for (const w of snap.wip)
+          println(`  wip: ${w.person} ${String(w.active)} of ${String(w.cap)}`);
+        println(
+          `  surfaces: ${String(snap.surfaces.active)} active, ${String(snap.surfaces.outOfSync)} out of sync, oldest ${String(snap.surfaces.oldestDaysOutOfSync)} day(s)`,
+        );
+        println(
+          `  misses: ${String(snap.misses.open)} open, repeat rate ${String(Math.round(snap.misses.repeatRate * 1000) / 10)}%`,
+        );
+        const gates = Object.entries(snap.issues);
+        println(
+          `  check problems: ${gates.length === 0 ? 'none' : gates.map(([g, n]) => `${g} ${String(n)}`).join(', ')}`,
+        );
+      }
+      if (opts.record && !opts.json) println(`Recorded in ${label()}/metrics.jsonl`);
+    });
+
   program
     .command('check')
     .description('validate every record and run the gates; exits 1 on any problem')
@@ -361,7 +518,7 @@ export function createProgram(context: RunContext = {}): Command {
     .action(async (opts: { json?: boolean }) => {
       const { root } = globals();
       const ledger = await loadLedger(root);
-      const issues = checkLedger(ledger);
+      const issues = checkLedger(ledger, globals().options.today ?? todayIso());
       if (opts.json) {
         println(
           JSON.stringify(
@@ -372,7 +529,7 @@ export function createProgram(context: RunContext = {}): Command {
         );
       } else if (issues.length === 0) {
         println(
-          `OK: ${String(ledger.records.length)} records in ${label()} pass schema, links and gates G1 to G5.`,
+          `OK: ${String(ledger.records.length)} records in ${label()} pass schema, links and gates G1 to G6.`,
         );
       } else {
         for (const issue of issues) err(`${formatIssue(issue)}\n`);
