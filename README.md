@@ -1,8 +1,10 @@
-# company-brain
+# Headway
 
 An open-source control plane for company knowledge. One ledger, one tracker, every agent.
 
-company-brain keeps a company's goals, work, plans, facts and decisions as plain Markdown files in git, and puts a small harness in front of them that people and AI agents must go through to change anything. On top sits **the workspace**: a local web app that feels like a calm, Notion-style home for the day, where every piece of recurring work (the weekly blog post, the monthly newsletter) has one owner and a next date you can see.
+Headway (the code lives in this repository, `company-brain`) keeps a company's goals, work, plans, facts and decisions as plain Markdown files in git, and puts a small harness in front of them that people and AI agents must go through to change anything. On top sits **the workspace**: a local web app that feels like a calm, Notion-style home for the day, where every piece of recurring work (the weekly blog post, the monthly newsletter) has one owner and a next date you can see.
+
+The name is new and still a proposal (DEC-0011): no trademark check has been done. The command is still `brain` and the packages are still `@company-brain/*`. Planned, not built: the CLI renamed to `headway` with `brain` kept as an alias, and packages published under an npm scope still to be chosen.
 
 Think of it like [T3 Code](https://github.com/pingdotgg/t3code) for company knowledge: a local, open-source place to steer work that agents and people share, without handing your records to another SaaS. Rent the intelligence, own the context.
 

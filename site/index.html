@@ -1,675 +1,636 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="hw">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>company-brain: one ledger for people and agents</title>
+    <title>Headway: a company brain that keeps docs true and work moving</title>
     <meta
       name="description"
-      content="An open-source control plane for company knowledge: goals, work, specs, decisions and facts as plain Markdown in your own git, with rules in code that people and AI agents both go through. Early and untested."
+      content="Headway (repository: company-brain) keeps a company's goals, specs, facts and tasks as plain text files in your own git, and checks six rules before any person or AI agent changes them. Open source, Apache-2.0, early and untested."
     />
-    <meta name="color-scheme" content="light dark" />
-    <meta name="theme-color" content="#faf9f5" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#1b1a18" media="(prefers-color-scheme: dark)" />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#fafafa" media="(prefers-color-scheme: light)" />
     <link rel="icon" href="assets/mark.svg" type="image/svg+xml" />
-    <link rel="stylesheet" href="assets/site.css" />
+    <link rel="stylesheet" href="assets/headway.css" />
     <script src="assets/site.js"></script>
   </head>
   <body>
     <a class="skip-link" href="#main">Skip to content</a>
 
-    <header class="site-header">
-      <div class="wrap">
-        <a class="brand" href="#hero">
-          <svg viewBox="0 0 32 32" aria-hidden="true" focusable="false">
-            <rect x="1" y="1" width="30" height="30" rx="8" fill="var(--accent)" />
-            <rect
-              x="9"
-              y="8"
-              width="14"
-              height="16"
-              rx="2.5"
-              fill="none"
-              stroke="var(--accent-ink)"
-              stroke-width="2"
-            />
+    <header class="bar">
+      <div class="bar-inner">
+        <a class="wordmark" href="#hero">
+          <svg class="wordmark-mark" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <rect x="0.5" y="0.5" width="23" height="23" rx="5" fill="none" stroke="currentColor" />
             <path
-              d="M12.5 13h7M12.5 16.5h7M12.5 20h4"
-              stroke="var(--accent-ink)"
-              stroke-width="2"
-              stroke-linecap="round"
-            />
-          </svg>
-          company-brain
-        </a>
-        <nav class="site-nav" aria-label="Main">
-          <ul>
-            <li class="nav-optional"><a href="#how">How it works</a></li>
-            <li class="nav-optional"><a href="#agents">Agents</a></li>
-            <li class="nav-optional"><a href="#plans">Plans</a></li>
-            <li class="nav-optional"><a href="#roadmap">Roadmap</a></li>
-            <li class="nav-optional"><a href="docs/index.html">Guides</a></li>
-            <li><a href="https://github.com/grahamPatico/company-brain">GitHub</a></li>
-          </ul>
-          <button class="theme-toggle" type="button" data-theme-toggle hidden>
-            <svg
-              viewBox="0 0 24 24"
+              d="M5 18h4.5v-4.5H14V9h5"
               fill="none"
               stroke="currentColor"
-              stroke-width="2"
-              aria-hidden="true"
-              focusable="false"
-            >
-              <circle cx="12" cy="12" r="8" />
-              <path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor" stroke="none" />
+              stroke-width="1.8"
+              stroke-linejoin="miter"
+            />
+            <circle cx="19" cy="9" r="2" class="signal-fill" />
+          </svg>
+          Headway
+        </a>
+        <nav class="bar-nav" aria-label="Main">
+          <ul>
+            <li><a href="#how-it-works">How it works</a></li>
+            <li><a href="#gates">Gates</a></li>
+            <li><a href="#workspace">Workspace</a></li>
+            <li><a href="#plans">Plans</a></li>
+            <li><a href="docs/index.html">Guides</a></li>
+          </ul>
+        </nav>
+        <div class="bar-tools">
+          <button class="theme-switch" type="button" data-theme-toggle hidden>
+            <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+              <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" />
+              <path d="M8 2a6 6 0 0 1 0 12z" fill="currentColor" />
             </svg>
             <span data-theme-label>Theme: system</span>
           </button>
-        </nav>
+          <a class="star" href="https://github.com/grahamPatico/company-brain">
+            <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+              <path
+                d="M8 1.4 9.82 6.09 14.85 6.38 10.95 9.56 12.23 14.42 8 11.7 3.77 14.42 5.05 9.56 1.15 6.38 6.18 6.09Z"
+              />
+            </svg>
+            Star on GitHub
+          </a>
+        </div>
       </div>
     </header>
 
     <main id="main">
       <!-- 1. hero -->
-      <section id="hero" class="section hero" aria-labelledby="hero-title">
-        <div class="wrap hero-grid">
-          <div>
-            <p class="eyebrow">Open source, Apache-2.0, early and untested</p>
-            <h1 id="hero-title">One memory your team and its AI agents <em>both trust</em>.</h1>
-            <p class="lead">
-              company-brain keeps a company's goals, work, specs, decisions and facts as plain
-              Markdown files in your own git, with rules enforced in code that people and AI agents
-              both go through. Agents read and propose. A person approves.
+      <section id="hero" class="band hero" aria-labelledby="hero-title">
+        <div class="frame hero-grid">
+          <div class="hero-copy">
+            <p class="hero-status">
+              <span class="pill pill--partly">PARTLY BUILT</span>
+              Open source, Apache-2.0. Early: nobody has tested these rules together yet.
             </p>
-            <p class="muted">
-              For small product teams whose docs, recurring tasks and customer work are spread
-              across a project tool, a code host and a shared drive, and who want AI to finish big
-              projects, not just small tasks.
+            <h1 id="hero-title">A company brain that keeps making headway.</h1>
+            <p class="lede">
+              <strong>Headway</strong> (the code lives in the
+              <a href="https://github.com/grahamPatico/company-brain"><code>company-brain</code></a>
+              repository) keeps your goals, specs, facts and tasks as small text files in your own
+              git, and checks six rules before any person or AI agent changes them. Docs stay true,
+              projects stay in scope, and work gets finished.
+            </p>
+            <p class="sublede">
+              For small teams who want AI agents to finish big projects, not just small tasks.
             </p>
             <div class="actions">
-              <a class="btn btn--primary" href="https://github.com/grahamPatico/company-brain">
-                <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false">
+              <a class="btn btn--primary" href="docs/quickstart.html">Get started</a>
+              <a class="btn btn--ghost" href="#interested">I am interested</a>
+              <a class="star star--inline" href="https://github.com/grahamPatico/company-brain">
+                <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
                   <path
-                    d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.9 1.52 2.34 1.08 2.91.83.09-.65.35-1.08.63-1.33-2.22-.25-4.55-1.11-4.55-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.65 0 0 .84-.27 2.75 1.02a9.5 9.5 0 0 1 5 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.38.2 2.4.1 2.65.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.69-4.57 4.93.36.31.68.92.68 1.85v2.74c0 .27.18.58.69.48A10 10 0 0 0 12 2Z"
+                    d="M8 1.4 9.82 6.09 14.85 6.38 10.95 9.56 12.23 14.42 8 11.7 3.77 14.42 5.05 9.56 1.15 6.38 6.18 6.09Z"
                   />
                 </svg>
-                Get started on GitHub
+                Star on GitHub
               </a>
-              <a class="btn btn--secondary" href="#interested">I am interested</a>
-            </div>
-
-            <div class="terminal" role="group" aria-label="Try the demo workspace">
-              <pre><code><span class="comment"># try it on a fictional bike-light company</span>
-<span class="prompt">$ </span>pnpm install &amp;&amp; pnpm build
-<span class="prompt">$ </span>node packages/cli/dist/bin.js app \
-    --ledger examples/demo/ledger --as maya</code></pre>
-            </div>
-
-            <div class="status-note">
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                aria-hidden="true"
-                focusable="false"
-              >
-                <circle cx="12" cy="12" r="9" />
-                <path d="M12 8v5M12 16.5v.5" stroke-linecap="round" />
-              </svg>
-              <p>
-                <strong>Status: early.</strong> The ledger, gates G1 to G3, the
-                <code>brain</code> CLI and the MCP server are built. The workspace and gates G4 to
-                G6 are in draft pull requests. The agent kit is specified and being built. Nobody
-                has tested these rules together yet. <a href="#roadmap">See the roadmap</a>.
-              </p>
             </div>
           </div>
 
-          <figure class="figure">
-            <svg
-              class="diagram"
-              viewBox="0 0 400 340"
-              role="img"
-              aria-labelledby="hero-svg-title hero-svg-desc"
-            >
-              <title id="hero-svg-title">The ledger at the center</title>
-              <desc id="hero-svg-desc">
-                A project tool, a code host and a shared drive feed one ledger of plain files in
-                git. Today that link is made by hand; sync is planned. Gates G1 to G6 surround the
-                ledger. People approve changes. Agents read the ledger and propose changes.
-              </desc>
-              <defs>
-                <marker
-                  id="hh-planned"
-                  viewBox="0 0 10 10"
-                  refX="8"
-                  refY="5"
-                  markerWidth="7"
-                  markerHeight="7"
-                  orient="auto-start-reverse"
-                >
-                  <path d="M0 0 10 5 0 10z" class="head-planned" />
-                </marker>
-                <marker
-                  id="hh-accent"
-                  viewBox="0 0 10 10"
-                  refX="8"
-                  refY="5"
-                  markerWidth="7"
-                  markerHeight="7"
-                  orient="auto-start-reverse"
-                >
-                  <path d="M0 0 10 5 0 10z" class="head-accent" />
-                </marker>
-                <marker
-                  id="hh-ink"
-                  viewBox="0 0 10 10"
-                  refX="8"
-                  refY="5"
-                  markerWidth="7"
-                  markerHeight="7"
-                  orient="auto-start-reverse"
-                >
-                  <path d="M0 0 10 5 0 10z" class="head" />
-                </marker>
-              </defs>
-
-              <text x="200" y="22" text-anchor="middle" class="t-muted">
-                memory and history: every change is a git commit
-              </text>
-
-              <!-- sources -->
-              <g>
-                <rect x="8" y="56" width="104" height="48" rx="10" class="box-planned" />
-                <text x="60" y="77" text-anchor="middle" class="t-strong">Project tool</text>
-                <text x="60" y="93" text-anchor="middle" class="t-muted">plans, tasks</text>
-                <rect x="8" y="146" width="104" height="48" rx="10" class="box-planned" />
-                <text x="60" y="167" text-anchor="middle" class="t-strong">Code host</text>
-                <text x="60" y="183" text-anchor="middle" class="t-muted">files, issues</text>
-                <rect x="8" y="236" width="104" height="48" rx="10" class="box-planned" />
-                <text x="60" y="257" text-anchor="middle" class="t-strong">Shared drive</text>
-                <text x="60" y="273" text-anchor="middle" class="t-muted">docs, sheets</text>
-              </g>
-              <path
-                d="M112 80 C124 80 122 140 132 142"
-                class="flow-planned animate"
-                marker-end="url(#hh-planned)"
-              />
-              <path
-                d="M112 170 L132 170"
-                class="flow-planned animate"
-                marker-end="url(#hh-planned)"
-              />
-              <path
-                d="M112 260 C124 260 122 200 132 198"
-                class="flow-planned animate"
-                marker-end="url(#hh-planned)"
-              />
-              <text x="60" y="310" text-anchor="middle" class="t-muted">sync planned,</text>
-              <text x="60" y="324" text-anchor="middle" class="t-muted">linked by hand today</text>
-
-              <!-- gates ring and ledger -->
-              <rect x="136" y="98" width="138" height="144" rx="20" class="ring animate" />
-              <text x="205" y="90" text-anchor="middle" class="t-muted t-accent">
-                gates G1 to G6
-              </text>
-              <rect x="148" y="110" width="114" height="120" rx="12" class="box-accent" />
-              <text x="205" y="134" text-anchor="middle" class="t-serif" style="font-size: 17px">
-                Ledger
-              </text>
-              <text x="205" y="151" text-anchor="middle" class="t-muted">Markdown + YAML</text>
-              <text x="205" y="165" text-anchor="middle" class="t-muted">in your git</text>
-              <line x1="162" y1="176" x2="248" y2="176" class="line-faint" />
-              <text x="205" y="192" text-anchor="middle" class="t-mono">GOAL WI SPEC</text>
-              <text x="205" y="206" text-anchor="middle" class="t-mono">DEC FACT REV</text>
-              <text x="205" y="220" text-anchor="middle" class="t-mono">MISS SURF</text>
-              <text x="205" y="264" text-anchor="middle" class="t-muted">one source of truth</text>
-
-              <!-- people and agents -->
-              <rect x="296" y="56" width="96" height="58" rx="10" class="box" />
-              <text x="344" y="80" text-anchor="middle" class="t-strong">People</text>
-              <text x="344" y="97" text-anchor="middle" class="t-muted">approve, close</text>
-              <path
-                d="M296 96 C284 104 290 128 278 134"
-                class="flow-accent"
-                marker-end="url(#hh-accent)"
-              />
-
-              <rect x="296" y="226" width="96" height="58" rx="10" class="box" />
-              <text x="344" y="250" text-anchor="middle" class="t-strong">Agents</text>
-              <text x="344" y="267" text-anchor="middle" class="t-muted">read, propose</text>
-              <path
-                d="M296 244 C284 236 290 212 278 206"
-                class="flow"
-                marker-start="url(#hh-ink)"
-                marker-end="url(#hh-ink)"
-              />
-
-              <text x="344" y="310" text-anchor="middle" class="t-mono">brain context</text>
-              <text x="344" y="324" text-anchor="middle" class="t-muted">any AI catches up</text>
-            </svg>
-            <figcaption>
-              Dashed lines are planned. Today, records link to the pages they live in by hand.
-            </figcaption>
-          </figure>
+          <div class="hero-panel dots">
+            <figure class="term">
+              <figcaption class="term-bar">
+                <span class="term-lights" aria-hidden="true"><i></i><i></i><i></i></span>
+                Get started: real commands and real output, run on 2026-11-30
+              </figcaption>
+              <pre
+                class="term-body"
+              ><code><span class="p">$</span> git clone https://github.com/grahamPatico/company-brain.git
+<span class="p">$</span> cd company-brain &amp;&amp; pnpm install &amp;&amp; pnpm build
+<span class="p">$</span> alias brain="node packages/cli/dist/bin.js"
+<span class="p">$</span> brain check
+<span class="ok">OK: 71 records in ledger pass schema, links and gates G1 to G6.</span>
+<span class="p">$</span> brain check --ledger examples/demo/ledger
+<span class="ok">OK: 19 records in examples/demo/ledger pass schema, links and gates G1 to G6.</span></code></pre>
+            </figure>
+            <ol class="readout" aria-label="Gates passed in that run">
+              <li><span class="readout-id">G1</span><span class="readout-lamp">PASS</span></li>
+              <li><span class="readout-id">G2</span><span class="readout-lamp">PASS</span></li>
+              <li><span class="readout-id">G3</span><span class="readout-lamp">PASS</span></li>
+              <li><span class="readout-id">G4</span><span class="readout-lamp">PASS</span></li>
+              <li><span class="readout-id">G5</span><span class="readout-lamp">PASS</span></li>
+              <li><span class="readout-id">G6</span><span class="readout-lamp">PASS</span></li>
+            </ol>
+          </div>
         </div>
       </section>
 
       <!-- 2. problem -->
-      <section id="problem" class="section section--tint" aria-labelledby="problem-title">
-        <div class="wrap">
-          <div class="section-head">
-            <p class="eyebrow">The problem</p>
-            <h2 id="problem-title">AI finishes small tasks. Big projects stall.</h2>
-            <p class="lead">
-              Agents make a team busier, not further. Motion is not progress: work starts fast and
-              is quietly left undone, and the record of what was decided is spread across three
-              tools.
+      <section id="problem" class="band" aria-labelledby="problem-title">
+        <div class="frame">
+          <div class="head">
+            <p class="tag">Why it exists</p>
+            <h2 id="problem-title">AI finishes small tasks. Companies still drift.</h2>
+            <p class="intro">
+              Agents make a team busier, not further. Three things go wrong on their own, and
+              Headway puts a check in front of each.
             </p>
           </div>
-
-          <div class="grid grid--3">
-            <article class="card">
-              <span class="icon" aria-hidden="true">
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.8"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                >
-                  <path d="M4 6h16M4 12h10M4 18h6" />
-                  <path d="M17 15l4 4M21 15l-4 4" />
-                </svg>
-              </span>
-              <h3>Agents lose the plan</h3>
+          <ul class="cells cells--3">
+            <li class="cell">
+              <h3>Docs drift</h3>
               <p>
-                A long project outgrows one session. When the context fills, the plan that lived in
-                the chat goes with it, and the next session repeats or skips work.
+                The same fact gets copied to the store page, the guide and the newsletter. One copy
+                changes, the others go stale, and nobody knows which is current.
               </p>
-            </article>
-            <article class="card">
-              <span class="icon" aria-hidden="true">
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.8"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                >
-                  <path d="M5 12l4 4 10-10" />
-                  <path d="M12 21a9 9 0 1 1 9-9" stroke-dasharray="2 3" />
-                </svg>
-              </span>
-              <h3>"Done" comes too early</h3>
-              <p>
-                The same agent that did the work grades it, and it grades kindly. Nothing in the
-                loop asks for proof before a step is called finished.
-              </p>
-            </article>
-            <article class="card">
-              <span class="icon" aria-hidden="true">
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.8"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                >
-                  <rect x="3" y="4" width="7" height="7" rx="1.5" />
-                  <rect x="14" y="4" width="7" height="7" rx="1.5" />
-                  <rect x="8.5" y="14" width="7" height="7" rx="1.5" />
-                </svg>
-              </span>
-              <h3>Truth is scattered</h3>
-              <p>
-                Plans in a project tool, files in a code host, docs in a shared drive. Copies of the
-                same fact drift apart, nobody knows which page is current, and people and agents
-                work from different truths.
-              </p>
-            </article>
-          </div>
-
-          <div class="stat">
-            <p class="stat-number">81%</p>
-            <p>
-              of problems repeated an earlier one in eleven simulated companies run for five years,
-              and carrying rules forward in notes barely changed that (81.5% to 80.9%). The numbers
-              are simulated, so they are a hypothesis for design partners to test, not a finding.
-              <a
-                href="https://github.com/grahamPatico/company-brain/blob/main/docs/research/company-sim.md"
-                >Read the simulation</a
-              >.
-            </p>
-          </div>
-
-          <p class="source-line">
-            Shown in: the
-            <a href="https://github.com/grahamPatico/company-brain/blob/main/docs/design/outline.md"
-              >design outline</a
-            >
-            and <code>brain repeats</code>, which counts misses that repeat an earlier one.
-          </p>
-        </div>
-      </section>
-
-      <!-- 3. how -->
-      <section id="how" class="section" aria-labelledby="how-title">
-        <div class="wrap">
-          <div class="section-head">
-            <p class="eyebrow">How it works</p>
-            <h2 id="how-title">One ledger. Rules in code. A person approves.</h2>
-            <p class="lead">
-              The habits that keep teams honest (one owner, a written purpose, a cap on work in
-              progress, a weekly review) usually live as conventions, and conventions decay.
-              company-brain puts them in software, in front of a plain-text record you own.
-            </p>
-          </div>
-
-          <div class="grid grid--3">
-            <article class="card">
-              <span class="icon" aria-hidden="true">
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.8"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                >
-                  <path d="M6 3h9l4 4v14H6z" />
-                  <path d="M15 3v4h4M9 12h7M9 16h5" />
-                </svg>
-              </span>
-              <h3>A ledger in git</h3>
-              <p>
-                One Markdown file per record, YAML front matter on top, in a git repository you
-                control. Clone it, grep it, diff it. Cancelling anything loses nothing.
-              </p>
-              <ul class="record-types" aria-label="Record types">
-                <li><abbr title="goal">GOAL</abbr></li>
-                <li><abbr title="work item">WI</abbr></li>
-                <li><abbr title="spec">SPEC</abbr></li>
-                <li><abbr title="decision">DEC</abbr></li>
-                <li><abbr title="fact">FACT</abbr></li>
-                <li><abbr title="review">REV</abbr></li>
-                <li><abbr title="miss">MISS</abbr></li>
-                <li><abbr title="surface">SURF</abbr></li>
-              </ul>
-            </article>
-            <article class="card">
-              <span class="icon" aria-hidden="true">
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.8"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                >
-                  <path d="M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6z" />
-                  <path d="M8.5 12l2.5 2.5 4.5-5" />
-                </svg>
-              </span>
-              <h3>Agents read and propose</h3>
-              <p>
-                The MCP server has three tools: <code>ledger_get</code>,
-                <code>ledger_query</code> and <code>ledger_propose</code>. There is no approve tool,
-                by design. Proposals wait for a person.
-              </p>
-            </article>
-            <article class="card">
-              <span class="icon" aria-hidden="true">
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.8"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                >
-                  <circle cx="12" cy="12" r="9" />
-                  <path d="M12 7v5l3 2" />
-                </svg>
-              </span>
-              <h3>Memory and history</h3>
-              <p>
-                <code>brain context</code> prints a brief of where things stand for any new session.
-                <code>brain timeline</code> shows every dated change, and
-                <code>brain change</code> keeps the old claim when a fact moves.
-              </p>
-            </article>
-          </div>
-
-          <h3 class="subhead">Six gates, enforced by <code>brain check</code></h3>
-          <ul class="gates">
-            <li class="gate">
-              <span class="gate-id">G1</span>
-              <h3>One owner</h3>
-              <p>Every record has one owner, a person listed in the config. Never an agent.</p>
-              <span class="badge badge--built">Built</span>
+              <p class="shown">Shown by <code>brain impact</code> and <code>brain change</code></p>
             </li>
-            <li class="gate">
-              <span class="gate-id">G2</span>
-              <h3>Spec first</h3>
-              <p>A task or project cannot be active or done without a linked, approved spec.</p>
-              <span class="badge badge--built">Built</span>
-            </li>
-            <li class="gate">
-              <span class="gate-id">G3</span>
-              <h3>WIP cap</h3>
-              <p>No owner holds more active work than their stated cap. Finish before you start.</p>
-              <span class="badge badge--built">Built</span>
-            </li>
-            <li class="gate">
-              <span class="gate-id">G4</span>
-              <h3>Fix in place</h3>
+            <li class="cell">
+              <h3>Big projects stall</h3>
               <p>
-                A miss closes only when a check now runs where the mistake happens. A note is not a
-                fix.
+                A long project outgrows one chat. The plan is lost when the context fills, and the
+                agent that did the work also says it is done, too early.
               </p>
-              <span class="badge badge--progress">Draft pull request</span>
+              <p class="shown">Shown by <code>brain project</code> and <code>brain brief</code></p>
             </li>
-            <li class="gate">
-              <span class="gate-id">G5</span>
-              <h3>No orphans</h3>
+            <li class="cell">
+              <h3>Habits decay</h3>
               <p>
-                Live records owned by someone who left fail the check.
-                <code>brain handoff</code> moves them.
+                One owner, a written purpose, a cap on work in progress: rules kept in a wiki hold
+                until the week someone gets busy. Then the same mistake happens again.
               </p>
-              <span class="badge badge--progress">Draft pull request</span>
-            </li>
-            <li class="gate">
-              <span class="gate-id">G6</span>
-              <h3>Surfaces in sync</h3>
-              <p>
-                When a fact changes, every page that repeats it is flagged until someone updates and
-                verifies it.
-              </p>
-              <span class="badge badge--progress">Draft pull request</span>
+              <p class="shown">Shown by <code>brain check</code> and <code>brain repeats</code></p>
             </li>
           </ul>
-
-          <div class="unify">
-            <div>
-              <h3 class="subhead" style="margin-top: 56px">
-                Unify the project tool, the code host and the shared drive
-              </h3>
-              <p class="muted">
-                company-brain does not replace the tools you use. It sits beside them as the record
-                of what is true and who owns it, and each page that repeats a fact is a surface the
-                ledger watches.
-              </p>
-              <div class="compare">
-                <div class="card">
-                  <h4>Today <span class="badge badge--built">Built</span></h4>
-                  <ul>
-                    <li>Link records to their pages by hand</li>
-                    <li>A SURF record names a page that repeats a fact</li>
-                    <li><code>brain impact</code> lists what must change</li>
-                  </ul>
-                </div>
-                <div class="card">
-                  <h4>Next <span class="badge badge--planned">Planned</span></h4>
-                  <ul>
-                    <li>One-shot import and export, free in core</li>
-                    <li>A documented sync protocol</li>
-                    <li>Continuous two-way sync on the Team plan</li>
-                  </ul>
-                </div>
-              </div>
-            </div>
-            <div class="code-card">
-              <div class="code-title">
-                <span>ledger/work/WI-0007.md</span>
-                <span>a real record, body shortened</span>
-              </div>
-              <pre><code>---
-<span class="k">id:</span> WI-0007
-<span class="k">type:</span> work_item
-<span class="k">title:</span> "Write the daily digest workflow"
-<span class="k">owner:</span> grahamPatico
-<span class="k">status:</span> ready
-<span class="k">kind:</span> task
-<span class="k">goal:</span> GOAL-0001
-<span class="k">next_action:</span> "Draft a spec for the digest"
-<span class="k">due:</span> 2026-12-11
-<span class="k">checker:</span> tbd-checker
----
-
-<span class="c">Planned, not built. Ready, but it cannot go
-active until it links an approved spec (G2).</span></code></pre>
-            </div>
-          </div>
-
-          <p class="source-line">
-            Shown by: <code>brain check</code>, <code>brain context</code>,
-            <code>brain timeline</code>. Guides:
-            <a href="docs/ledger-and-gates.html">Ledger and gates</a> and
-            <a href="docs/connect-your-tools.html">Connect your tools</a>.
+          <p class="note">
+            In eleven simulated companies run for five years, 81% of problems repeated an earlier
+            one. The numbers are simulated, so they are a hypothesis to test, not a finding.
+            <a
+              href="https://github.com/grahamPatico/company-brain/blob/main/docs/research/company-sim.md"
+              >Read the simulation</a
+            >.
           </p>
         </div>
       </section>
 
-      <!-- 4. workspace -->
-      <section id="workspace" class="section section--tint" aria-labelledby="workspace-title">
-        <div class="wrap grid grid--split">
-          <div>
-            <p class="eyebrow">The workspace</p>
-            <h2 id="workspace-title">A calm home for the day.</h2>
-            <p class="lead">
-              <code>brain app</code> starts a web app on your own computer, bound to 127.0.0.1.
-              Every change it makes is a normal edit to a ledger file, run through the same gates as
-              the CLI.
-            </p>
-            <ul class="pages-list">
-              <li>
-                <strong>Today</strong
-                ><span
-                  >What you planned, what carried over, what is due, and a capacity bar for your
-                  day.</span
-                >
-              </li>
-              <li>
-                <strong>Triage</strong
-                ><span
-                  >Everything new lands here. Accept with an owner and a next step, decline, merge
-                  or snooze.</span
-                >
-              </li>
-              <li>
-                <strong>Routines</strong
-                ><span
-                  >Recurring work like the weekly blog post: one owner, a cadence, the next
-                  date.</span
-                >
-              </li>
-              <li>
-                <strong>Board</strong><span>Open work by state. Every card names its owner.</span>
-              </li>
-              <li>
-                <strong>Ask an AI</strong
-                ><span>The context brief with a copy button, ready for any model.</span>
-              </li>
-            </ul>
-            <p class="muted small">
-              <span class="badge badge--progress">Draft pull request</span>
-              Built under SPEC-0010, waiting on spec approval. Keyboard first:
-              <kbd>c</kbd> captures, <kbd>/</kbd> searches.
-            </p>
-            <p class="source-line">
-              Shown by: <code>brain app</code>, <code>brain today</code>, <code>brain triage</code>,
-              <code>brain routine-done</code>. Guide:
-              <a href="docs/workspace.html">The workspace</a>.
+      <!-- 3. how-it-works -->
+      <section id="how-it-works" class="band" aria-labelledby="how-title">
+        <div class="frame">
+          <div class="head">
+            <p class="tag">Five steps</p>
+            <h2 id="how-title">How it works</h2>
+            <p class="intro">
+              Plain words first, then the command that does it today. Every command here exists in
+              the <code>brain</code> tool now.
             </p>
           </div>
-
-          <figure class="figure" style="padding: 0; box-shadow: none; border: 0; background: none">
-            <div
-              class="mock"
-              role="img"
-              aria-label="A drawing of the Today page: a capacity bar showing 225 of 360 minutes planned, a capture box, two planned tasks, one carried over task and one routine due this week."
-            >
-              <div class="mock-bar">
-                <span aria-hidden="true"></span><span aria-hidden="true"></span
-                ><span aria-hidden="true"></span>
-                <span class="mock-url">127.0.0.1:4321/today</span>
+          <ol class="steps">
+            <li class="step">
+              <span class="step-no" aria-hidden="true">01</span>
+              <div class="step-text">
+                <h3>Write it down once</h3>
+                <p>
+                  Every goal, spec, fact and task is one small text file with one named owner, kept
+                  in git.
+                </p>
               </div>
-              <div class="mock-body">
-                <div class="mock-nav">
-                  <ul>
-                    <li class="is-current">Today</li>
-                    <li>Triage</li>
-                    <li>My work</li>
-                    <li>Board</li>
-                    <li>Routines</li>
-                    <li>Goals</li>
-                    <li>Ask an AI</li>
-                  </ul>
+              <p class="step-cmds">
+                <code>brain init</code> <code>brain new</code> <code>brain capture</code>
+              </p>
+            </li>
+            <li class="step">
+              <span class="step-no" aria-hidden="true">02</span>
+              <div class="step-text">
+                <h3>Check the rules before work starts</h3>
+                <p>
+                  No project starts without an approved plan, nobody carries more work than their
+                  limit, and the check says no in plain words.
+                </p>
+              </div>
+              <p class="step-cmds"><code>brain check</code></p>
+            </li>
+            <li class="step">
+              <span class="step-no" aria-hidden="true">03</span>
+              <div class="step-text">
+                <h3>Hand an agent one clear step</h3>
+                <p>
+                  Any AI agent gets the same short brief: the plan, the facts and a fixed test for
+                  done.
+                </p>
+              </div>
+              <p class="step-cmds">
+                <code>brain context</code> <code>brain brief &lt;step-id&gt;</code>
+              </p>
+            </li>
+            <li class="step">
+              <span class="step-no" aria-hidden="true">04</span>
+              <div class="step-text">
+                <h3>Someone else checks, a person approves</h3>
+                <p>
+                  The agent reports, a fresh agent checks the test, and a person closes the step.
+                  Agents can read and propose, never approve.
+                </p>
+              </div>
+              <p class="step-cmds">
+                <code>brain step-report</code> <code>brain step-verify</code>
+                <code>brain close</code>
+              </p>
+            </li>
+            <li class="step">
+              <span class="step-no" aria-hidden="true">05</span>
+              <div class="step-text">
+                <h3>Changes travel, lessons stick</h3>
+                <p>
+                  When a fact changes, every page that repeats it is flagged until someone fixes and
+                  checks it. A mistake only counts as fixed when a check now catches it.
+                </p>
+                <p class="step-planned">
+                  <span class="pill pill--planned">PLANNED</span> A weekly retro that turns mistakes
+                  into proposed checks (WI-0031).
+                </p>
+              </div>
+              <p class="step-cmds">
+                <code>brain change</code> <code>brain verify</code> <code>brain repeats</code>
+              </p>
+            </li>
+          </ol>
+          <p class="note">
+            Step by step: the
+            <a href="docs/quickstart.html">quickstart</a> and
+            <a href="docs/ledger-and-gates.html">the ledger and its gates</a>.
+          </p>
+        </div>
+      </section>
+
+      <!-- 4. gates -->
+      <section id="gates" class="band" aria-labelledby="gates-title">
+        <div class="frame">
+          <div class="head">
+            <p class="tag"><code>brain check</code></p>
+            <h2 id="gates-title">Six gates. Each one says no in plain words.</h2>
+            <p class="intro">
+              A gate is a rule in code. It runs on every check, for people and agents alike. Each
+              refusal below is the line <code>brain check</code> printed on a copy of the demo
+              ledger with that one rule broken.
+            </p>
+          </div>
+          <ul class="cells cells--3 gates">
+            <li class="cell gate">
+              <p class="gate-top">
+                <span class="gate-id">G1</span>
+                <span class="pill pill--built">BUILT</span>
+              </p>
+              <h3>One owner</h3>
+              <p>Every record has one owner, a person listed in the config. Never an agent.</p>
+              <p class="refusal">
+                <span class="refused">REFUSED</span>
+                <code
+                  >[G1 one owner] WI-0005 (work/WI-0005.md): owner ghost is not listed in
+                  config.yaml owners</code
+                >
+              </p>
+            </li>
+            <li class="cell gate">
+              <p class="gate-top">
+                <span class="gate-id">G2</span>
+                <span class="pill pill--built">BUILT</span>
+              </p>
+              <h3>Spec first</h3>
+              <p>A task or project cannot be active or done until its plan is approved.</p>
+              <p class="refusal">
+                <span class="refused">REFUSED</span>
+                <code
+                  >[G2 spec first] WI-0007 (work/WI-0007.md): spec SPEC-0001 is draft; it must be
+                  approved before this project is active</code
+                >
+              </p>
+            </li>
+            <li class="cell gate">
+              <p class="gate-top">
+                <span class="gate-id">G3</span>
+                <span class="pill pill--built">BUILT</span>
+              </p>
+              <h3>WIP cap</h3>
+              <p>
+                No owner holds more active work than their stated limit. Finish before you start.
+              </p>
+              <p class="refusal">
+                <span class="refused">REFUSED</span>
+                <code
+                  >[G3 WIP cap] config.yaml: sam has 3 active work items, over the WIP cap of 2:
+                  WI-0004, WI-0008, WI-0012</code
+                >
+              </p>
+            </li>
+            <li class="cell gate">
+              <p class="gate-top">
+                <span class="gate-id">G4</span>
+                <span class="pill pill--partly">PARTLY BUILT</span>
+              </p>
+              <h3>Fix in place</h3>
+              <p>
+                A mistake closes only when a check now runs where it happened. A note is not a fix.
+              </p>
+              <p class="refusal">
+                <span class="refused">REFUSED</span>
+                <code
+                  >[G4 fix in place] MISS-0001 (misses/MISS-0001.md): a closed miss must name its
+                  check (gate, ci, test or form); a rule_change alone is a note, not a fix</code
+                >
+              </p>
+            </li>
+            <li class="cell gate">
+              <p class="gate-top">
+                <span class="gate-id">G5</span>
+                <span class="pill pill--partly">PARTLY BUILT</span>
+              </p>
+              <h3>No orphans</h3>
+              <p>
+                Live work owned by someone who has left fails the check until it is handed over.
+              </p>
+              <p class="refusal">
+                <span class="refused">REFUSED</span>
+                <code
+                  >[G5 no orphans] WI-0006 (work/WI-0006.md): owner lee left on 2026-11-28 and this
+                  work_item is triage; run "brain handoff lee --to &lt;handle&gt;"</code
+                >
+              </p>
+            </li>
+            <li class="cell gate">
+              <p class="gate-top">
+                <span class="gate-id">G6</span>
+                <span class="pill pill--partly">PARTLY BUILT</span>
+              </p>
+              <h3>In sync</h3>
+              <p>
+                When a fact changes, every page that repeats it is flagged until someone checks it.
+              </p>
+              <p class="refusal">
+                <span class="refused">REFUSED</span>
+                <code
+                  >[G6 in sync] SURF-0001 (surfaces/SURF-0001.md): store: winter lights product
+                  page, shipping line: FACT-0001 changed on 2026-11-27, after this surface was
+                  verified on 2026-11-20 (3 days out of sync); update it, then run "brain verify
+                  SURF-0001"</code
+                >
+              </p>
+            </li>
+          </ul>
+          <p class="note">
+            G1 to G3 are built. G4 to G6 are built in a draft pull request and wait on their specs
+            (SPEC-0003 and SPEC-0004) being approved, which is why they read PARTLY BUILT. If a gate
+            refuses, that is the system working: nobody edits a file by hand to get around it.
+          </p>
+        </div>
+      </section>
+
+      <!-- 5. agents -->
+      <section id="agents" class="band" aria-labelledby="agents-title">
+        <div class="frame">
+          <div class="head">
+            <p class="tag">SPEC-0011, draft</p>
+            <h2 id="agents-title">Agents that finish big projects</h2>
+            <p class="intro">
+              A project becomes a checklist of small steps, each with a test for done written before
+              work starts. Agents read and propose. A person approves.
+            </p>
+            <p>
+              <span class="pill pill--partly">PARTLY BUILT</span> Built in a draft pull request,
+              waiting on spec approval.
+            </p>
+          </div>
+          <div class="loop">
+            <figure class="loop-figure dots">
+              <svg
+                class="schematic"
+                viewBox="0 0 560 300"
+                role="img"
+                aria-labelledby="loop-title loop-desc"
+              >
+                <title id="loop-title">The six-step loop</title>
+                <desc id="loop-desc">
+                  Six numbered steps in a loop: 01 plan, 02 brief, 03 work, 04 verify, 05 approve,
+                  06 resume, then back to plan. A failed verify goes back to brief. Plan and approve
+                  need a person.
+                </desc>
+                <defs>
+                  <marker
+                    id="arrow"
+                    viewBox="0 0 8 8"
+                    refX="7"
+                    refY="4"
+                    markerWidth="7"
+                    markerHeight="7"
+                    orient="auto-start-reverse"
+                  >
+                    <path d="M0 0 8 4 0 8z" class="s-head" />
+                  </marker>
+                </defs>
+                <g class="s-wire">
+                  <path d="M170 48h31" marker-end="url(#arrow)" />
+                  <path d="M355 48h31" marker-end="url(#arrow)" />
+                  <path d="M465 76v144" marker-end="url(#arrow)" />
+                  <path d="M390 252h-31" marker-end="url(#arrow)" />
+                  <path d="M205 252h-31" marker-end="url(#arrow)" />
+                  <path d="M95 224V80" marker-end="url(#arrow)" />
+                </g>
+                <path
+                  class="s-wire s-wire--dash"
+                  d="M420 224v-74H300v-70"
+                  marker-end="url(#arrow)"
+                />
+                <text x="306" y="142" class="s-small">fail: back to brief</text>
+                <g class="s-node s-node--person">
+                  <rect x="20" y="20" width="150" height="56" />
+                  <text x="34" y="44" class="s-no">01</text>
+                  <text x="34" y="64" class="s-label">Plan</text>
+                  <text x="156" y="44" text-anchor="end" class="s-small">person</text>
+                </g>
+                <g class="s-node">
+                  <rect x="205" y="20" width="150" height="56" />
+                  <text x="219" y="44" class="s-no">02</text>
+                  <text x="219" y="64" class="s-label">Brief</text>
+                </g>
+                <g class="s-node">
+                  <rect x="390" y="20" width="150" height="56" />
+                  <text x="404" y="44" class="s-no">03</text>
+                  <text x="404" y="64" class="s-label">Work</text>
+                </g>
+                <g class="s-node">
+                  <rect x="390" y="224" width="150" height="56" />
+                  <text x="404" y="248" class="s-no">04</text>
+                  <text x="404" y="268" class="s-label">Verify</text>
+                </g>
+                <g class="s-node s-node--person">
+                  <rect x="205" y="224" width="150" height="56" />
+                  <text x="219" y="248" class="s-no">05</text>
+                  <text x="219" y="268" class="s-label">Approve</text>
+                  <text x="341" y="248" text-anchor="end" class="s-small">person</text>
+                </g>
+                <g class="s-node">
+                  <rect x="20" y="224" width="150" height="56" />
+                  <text x="34" y="248" class="s-no">06</text>
+                  <text x="34" y="268" class="s-label">Resume</text>
+                </g>
+                <text x="120" y="150" class="s-small">agents read and propose</text>
+                <text x="120" y="168" class="s-small">a person approves</text>
+              </svg>
+            </figure>
+            <ol class="loop-list">
+              <li>
+                <span class="loop-no" aria-hidden="true">01</span>
+                <div>
+                  <h3>Plan <span class="who">person and orchestrator</span></h3>
+                  <p>A person approves a spec; the steps each get one outcome and a done test.</p>
+                  <code>brain step</code>
                 </div>
-                <div class="mock-main">
-                  <div class="mock-title">
-                    <strong>Today</strong>
-                    <span class="muted small">Maya, Tuesday</span>
-                  </div>
-                  <div class="capacity">
-                    <div class="capacity-bar"><span></span></div>
-                    <small>225 of 360 minutes planned</small>
-                  </div>
-                  <div class="mock-capture">
-                    <span>Capture anything for triage</span><kbd>c</kbd>
-                  </div>
-                  <div class="mock-group">
-                    <h4>Planned</h4>
-                    <ul>
-                      <li class="mock-item">
-                        <span>Reply with the mount list</span><small>20 min, after standup</small>
-                      </li>
-                      <li class="mock-item">
-                        <span>Draft the winter riding guide</span><small>90 min</small>
-                      </li>
-                    </ul>
-                  </div>
-                  <div class="mock-group">
-                    <h4>Carried over</h4>
-                    <ul>
-                      <li class="mock-item">
-                        <span>Update the lead time on the store page</span><small>1 day late</small>
-                      </li>
-                    </ul>
-                  </div>
-                  <div class="mock-group">
-                    <h4>Routines this week</h4>
-                    <ul>
-                      <li class="mock-item">
-                        <span>Weekly blog post</span><small>due Thursday</small>
-                      </li>
-                    </ul>
-                  </div>
+              </li>
+              <li>
+                <span class="loop-no" aria-hidden="true">02</span>
+                <div>
+                  <h3>Brief <span class="who">orchestrator</span></h3>
+                  <p>The brief is the whole handoff: goal, limits, done test, linked facts.</p>
+                  <code>brain brief</code>
+                </div>
+              </li>
+              <li>
+                <span class="loop-no" aria-hidden="true">03</span>
+                <div>
+                  <h3>Work <span class="who">step-worker</span></h3>
+                  <p>A fresh agent does that one step and nothing else, then writes a report.</p>
+                  <code>brain step-report</code>
+                </div>
+              </li>
+              <li>
+                <span class="loop-no" aria-hidden="true">04</span>
+                <div>
+                  <h3>Verify <span class="who">verifier</span></h3>
+                  <p>
+                    A different agent with read-only tools runs the test. A fail goes back to brief.
+                  </p>
+                  <code>brain step-verify</code>
+                </div>
+              </li>
+              <li>
+                <span class="loop-no" aria-hidden="true">05</span>
+                <div>
+                  <h3>Approve <span class="who">a person</span></h3>
+                  <p>A person closes the step. Closing is refused without a passing check.</p>
+                  <code>brain close</code>
+                </div>
+              </li>
+              <li>
+                <span class="loop-no" aria-hidden="true">06</span>
+                <div>
+                  <h3>Resume <span class="who">any session</span></h3>
+                  <p>Nothing lives in chat. A new session on any model picks up at the brief.</p>
+                  <code>brain project</code>
+                </div>
+              </li>
+            </ol>
+          </div>
+          <h3 class="subhead">Works with any model</h3>
+          <ul class="cells cells--3">
+            <li class="cell">
+              <h4>Claude Code plugin</h4>
+              <p>
+                Skills plus four subagents (orchestrator, step-worker, verifier, researcher) in your
+                own Claude Code.
+              </p>
+              <a href="docs/claude-code-plugin.html">Plugin guide</a>
+            </li>
+            <li class="cell">
+              <h4>Any coding agent</h4>
+              <p>Agents that read AGENTS.md are told to run <code>brain context</code> first.</p>
+              <a href="https://github.com/grahamPatico/company-brain/blob/main/AGENTS.md"
+                >Read AGENTS.md</a
+              >
+            </li>
+            <li class="cell">
+              <h4>Any chat model</h4>
+              <p>
+                Paste <code>brain brief</code> as the first message and paste the reply back with
+                <code>brain step-report</code>.
+              </p>
+              <a href="docs/agents-any-model.html">Any model guide</a>
+            </li>
+          </ul>
+          <p class="note">
+            Headway stores no API key and makes no model call. Your own tool does, on the
+            subscription or key you already have. Guide:
+            <a href="docs/finish-big-projects.html">Finish big projects</a>.
+          </p>
+        </div>
+      </section>
+
+      <!-- 6. workspace -->
+      <section id="workspace" class="band" aria-labelledby="workspace-title">
+        <div class="frame ws-grid">
+          <div class="head">
+            <p class="tag"><code>brain app</code></p>
+            <h2 id="workspace-title">A calm home for the day</h2>
+            <p class="intro">
+              <code>brain app</code> starts a web app on your own computer, bound to 127.0.0.1.
+              Every change it makes is a normal edit to a ledger file, run through the same gates.
+            </p>
+            <p>
+              <span class="pill pill--partly">PARTLY BUILT</span> Built in a draft pull request
+              (SPEC-0010).
+            </p>
+            <dl class="ws-pages">
+              <div>
+                <dt>Today</dt>
+                <dd>What you planned, what carried over, what is due, and a capacity bar.</dd>
+              </div>
+              <div>
+                <dt>Triage</dt>
+                <dd>Everything new lands here. Accept with an owner, decline, merge or snooze.</dd>
+              </div>
+              <div>
+                <dt>Routines</dt>
+                <dd>
+                  Recurring work like the weekly blog post: one owner, a cadence, the next date.
+                </dd>
+              </div>
+              <div>
+                <dt>Board</dt>
+                <dd>Open work by state. Every card names its owner.</dd>
+              </div>
+              <div>
+                <dt>Ask an AI</dt>
+                <dd>The context brief with a copy button, ready for any model.</dd>
+              </div>
+            </dl>
+            <p class="note">
+              Shown by <code>brain app</code>, <code>brain today</code>, <code>brain triage</code>.
+              Guide: <a href="docs/workspace.html">The workspace</a>.
+            </p>
+          </div>
+          <figure class="ws-figure dots">
+            <div class="window" aria-hidden="true">
+              <div class="window-bar"><span>127.0.0.1:4321/today</span></div>
+              <div class="window-body">
+                <ul class="window-nav">
+                  <li class="on">Today</li>
+                  <li>Triage</li>
+                  <li>My work</li>
+                  <li>Board</li>
+                  <li>Routines</li>
+                  <li>Ask an AI</li>
+                </ul>
+                <div class="window-main">
+                  <p class="w-title">Today <span>Maya, Tuesday</span></p>
+                  <div class="w-meter"><span style="width: 62%"></span></div>
+                  <p class="w-cap">225 of 360 minutes planned</p>
+                  <p class="w-group">Planned</p>
+                  <p class="w-row">Reply with the mount list <span>20 min</span></p>
+                  <p class="w-row">Draft the winter riding guide <span>90 min</span></p>
+                  <p class="w-group">Carried over</p>
+                  <p class="w-row">
+                    Update the lead time on the store page <span class="late">1 day late</span>
+                  </p>
+                  <p class="w-group">Routines this week</p>
+                  <p class="w-row">Weekly blog post <span>due Thursday</span></p>
                 </div>
               </div>
             </div>
@@ -680,258 +641,28 @@ active until it links an approved spec (G2).</span></code></pre>
         </div>
       </section>
 
-      <!-- 5. agents -->
-      <section id="agents" class="section" aria-labelledby="agents-title">
-        <div class="wrap">
-          <div class="section-head">
-            <p class="eyebrow">Agents that finish big projects</p>
-            <h2 id="agents-title">Keep the plan, the progress and the proof in the ledger.</h2>
-            <p class="lead">
-              A project becomes a checklist of small steps, each with a done test fixed before work
-              starts. An orchestrator hands one step at a time to a fresh subagent with a short
-              brief. A separate verifier checks the test. A person approves. Any session, on any
-              model, can pick up where the last one stopped.
-            </p>
-            <p>
-              <span class="badge badge--progress">Specified, being built</span>
-              <span class="muted small">SPEC-0011, draft</span>
-            </p>
-          </div>
-
-          <div class="loop">
-            <figure class="figure">
-              <svg
-                class="diagram"
-                viewBox="0 0 400 400"
-                role="img"
-                aria-labelledby="loop-svg-title loop-svg-desc"
-              >
-                <title id="loop-svg-title">The six-step loop</title>
-                <desc id="loop-svg-desc">
-                  A cycle of six steps around the ledger: plan, brief, work, verify, approve,
-                  resume. A failed verification sends the step back to brief with the verifier's
-                  note.
-                </desc>
-                <defs>
-                  <marker
-                    id="lh-fail"
-                    viewBox="0 0 10 10"
-                    refX="8"
-                    refY="5"
-                    markerWidth="7"
-                    markerHeight="7"
-                    orient="auto"
-                  >
-                    <path d="M0 0 10 5 0 10z" class="head-fail" />
-                  </marker>
-                </defs>
-                <circle cx="200" cy="200" r="140" class="track" />
-                <circle cx="200" cy="200" r="140" class="ring animate" />
-                <g class="head-accent">
-                  <path d="M-6 -6 6 0 -6 6z" transform="translate(270 78.76) rotate(30)" />
-                  <path d="M-6 -6 6 0 -6 6z" transform="translate(340 200) rotate(90)" />
-                  <path d="M-6 -6 6 0 -6 6z" transform="translate(270 321.24) rotate(150)" />
-                  <path d="M-6 -6 6 0 -6 6z" transform="translate(130 321.24) rotate(210)" />
-                  <path d="M-6 -6 6 0 -6 6z" transform="translate(60 200) rotate(270)" />
-                  <path d="M-6 -6 6 0 -6 6z" transform="translate(130 78.76) rotate(330)" />
-                </g>
-
-                <text x="200" y="186" text-anchor="middle" class="t-serif" style="font-size: 19px">
-                  Ledger
-                </text>
-                <text x="200" y="206" text-anchor="middle" class="t-muted">
-                  plan, progress, proof
-                </text>
-                <text x="200" y="222" text-anchor="middle" class="t-mono">brain project</text>
-
-                <path d="M206 320 Q 250 250 288 154" class="flow-fail" marker-end="url(#lh-fail)" />
-                <text x="262" y="230" class="t-muted" style="fill: var(--progress)">fail:</text>
-                <text x="262" y="244" class="t-muted" style="fill: var(--progress)">sent back</text>
-
-                <g>
-                  <rect x="148" y="41" width="104" height="38" rx="19" class="box-accent" />
-                  <text x="200" y="65" text-anchor="middle" class="t-strong">1 Plan</text>
-                  <text x="200" y="97" text-anchor="middle" class="t-muted">
-                    person + orchestrator
-                  </text>
-
-                  <rect x="269" y="111" width="104" height="38" rx="19" class="box" />
-                  <text x="321" y="135" text-anchor="middle" class="t-strong">2 Brief</text>
-                  <text x="321" y="167" text-anchor="middle" class="t-muted">orchestrator</text>
-
-                  <rect x="269" y="251" width="104" height="38" rx="19" class="box" />
-                  <text x="321" y="275" text-anchor="middle" class="t-strong">3 Work</text>
-                  <text x="321" y="307" text-anchor="middle" class="t-muted">step-worker</text>
-
-                  <rect x="148" y="321" width="104" height="38" rx="19" class="box" />
-                  <text x="200" y="345" text-anchor="middle" class="t-strong">4 Verify</text>
-                  <text x="200" y="377" text-anchor="middle" class="t-muted">
-                    verifier, read-only
-                  </text>
-
-                  <rect x="27" y="251" width="104" height="38" rx="19" class="box-accent" />
-                  <text x="79" y="275" text-anchor="middle" class="t-strong">5 Approve</text>
-                  <text x="79" y="307" text-anchor="middle" class="t-muted">a person</text>
-
-                  <rect x="27" y="111" width="104" height="38" rx="19" class="box" />
-                  <text x="79" y="135" text-anchor="middle" class="t-strong">6 Resume</text>
-                  <text x="79" y="167" text-anchor="middle" class="t-muted">any session</text>
-                </g>
-              </svg>
-              <figcaption>Highlighted steps need a person. Agents never close a step.</figcaption>
-            </figure>
-
-            <ol class="loop-steps">
-              <li>
-                <div>
-                  <h3>Plan <span class="who">person + orchestrator</span></h3>
-                  <p>
-                    A person approves a spec. The orchestrator proposes steps, each with one
-                    outcome, a done test and an estimate under the size limit. A person accepts
-                    them. <code>brain step</code>
-                  </p>
-                </div>
-              </li>
-              <li>
-                <div>
-                  <h3>Brief <span class="who">orchestrator</span></h3>
-                  <p>
-                    For the next ready step, the brief is the whole handoff: objective, boundaries,
-                    output format, done test, linked specs and facts. <code>brain brief</code>
-                  </p>
-                </div>
-              </li>
-              <li>
-                <div>
-                  <h3>Work <span class="who">step-worker</span></h3>
-                  <p>
-                    A fresh subagent does that one step and nothing else, then writes a Step report.
-                    It never changes status or the done test. <code>brain step-report</code>
-                  </p>
-                </div>
-              </li>
-              <li>
-                <div>
-                  <h3>Verify <span class="who">verifier</span></h3>
-                  <p>
-                    A different agent with read-only tools runs the done test and writes pass or
-                    fail with evidence. A fail goes back to Brief with the note.
-                    <code>brain step-verify</code>
-                  </p>
-                </div>
-              </li>
-              <li>
-                <div>
-                  <h3>Approve <span class="who">a person</span></h3>
-                  <p>
-                    A person reads the report and the verification and closes the step. Closing is
-                    refused without a passing verification. <code>brain close</code>
-                  </p>
-                </div>
-              </li>
-              <li>
-                <div>
-                  <h3>Resume <span class="who">any session</span></h3>
-                  <p>
-                    Nothing is kept in chat. A new session on any model reads progress and starts
-                    again at Brief. <code>brain project</code>
-                  </p>
-                </div>
-              </li>
-            </ol>
-          </div>
-
-          <div class="models">
-            <h3 class="subhead" style="margin-top: 0">Works with any model</h3>
-            <div class="grid grid--3">
-              <article class="card">
-                <h3>Claude Code plugin</h3>
-                <p class="muted">
-                  Skills plus four subagents (orchestrator, step-worker, verifier, researcher) that
-                  run inside your own Claude Code, on the plan you already pay for. The cheapest way
-                  to use subagents.
-                </p>
-                <p class="small">
-                  <a href="docs/finish-big-projects.html#the-claude-code-plugin">Plugin guide</a>
-                </p>
-              </article>
-              <article class="card">
-                <h3>Any coding agent</h3>
-                <p class="muted">
-                  Agents that read <code>AGENTS.md</code> are told to run
-                  <code>brain context</code> first, and to use <code>brain project</code> and
-                  <code>brain brief</code> for project steps.
-                </p>
-                <p class="small">
-                  <a href="https://github.com/grahamPatico/company-brain/blob/main/AGENTS.md"
-                    >Read AGENTS.md</a
-                  >
-                </p>
-              </article>
-              <article class="card">
-                <h3>Any chat model</h3>
-                <p class="muted">
-                  Paste <code>brain brief</code> as the first message to any model, for example
-                  through OpenRouter, and paste the reply back with <code>brain step-report</code>.
-                </p>
-                <p class="small"><a href="docs/agents-any-model.html">Any model guide</a></p>
-              </article>
-            </div>
-            <div class="callout-line">
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-                focusable="false"
-              >
-                <rect x="4" y="10" width="16" height="11" rx="2" />
-                <path d="M8 10V7a4 4 0 0 1 8 0v3" />
-              </svg>
-              <p>
-                <strong>company-brain stores no API key and makes no model call.</strong> Your own
-                tool does, on the subscription or key you already have. Agents read and propose; a
-                person approves.
-              </p>
-            </div>
-          </div>
-
-          <p class="source-line">
-            Shown by: <code>brain project</code>, <code>brain brief</code>,
-            <code>brain step-report</code>, <code>brain step-verify</code>. Guide:
-            <a href="docs/finish-big-projects.html">Finish big projects</a>.
-          </p>
-        </div>
-      </section>
-
-      <!-- 6. plans -->
-      <section id="plans" class="section section--tint" aria-labelledby="plans-title">
-        <div class="wrap">
-          <div class="section-head">
-            <p class="eyebrow">Open source and plans</p>
+      <!-- 7. plans -->
+      <section id="plans" class="band" aria-labelledby="plans-title">
+        <div class="frame">
+          <div class="head">
+            <p class="tag">SPEC-0013, draft</p>
             <h2 id="plans-title">Free at the core. Paid only for running it for you.</h2>
-            <p class="lead">
+            <p class="intro">
               A company should never be locked out of its own record. The core stays Apache-2.0 for
               good, the ledger stays plain files in your git, and a paid plan would sell hosting,
               sync, sign-on, audit and support, never the right to use what you already have.
             </p>
           </div>
-
-          <div class="plans">
-            <article class="plan plan--core" aria-labelledby="plan-core">
-              <div class="plan-top">
-                <h3 id="plan-core">Core</h3>
-                <span class="badge badge--free">Self-hosted</span>
-              </div>
-              <p class="plan-price">
-                Free and open source, Apache-2.0<small
-                  >Forever. Everything in this repository.</small
-                >
+          <ul class="cells cells--3 plans">
+            <li class="cell plan">
+              <p class="plan-top">
+                <span class="plan-name">Core</span>
+                <span class="pill pill--partly">PARTLY BUILT</span>
               </p>
-              <ul>
+              <h3>Self-hosted</h3>
+              <p class="plan-price">Free and open source, Apache-2.0</p>
+              <p>Forever. Everything in this repository, built in parts: see the roadmap below.</p>
+              <ul class="ticks">
                 <li>The ledger format and every record type</li>
                 <li>Gates G1 to G6 and any gate added later</li>
                 <li>The <code>brain</code> CLI and the local workspace</li>
@@ -940,49 +671,45 @@ active until it links an approved spec (G2).</span></code></pre>
                 <li>The guides and the docs builder</li>
                 <li>Import and export commands, when built</li>
               </ul>
-              <p class="plan-foot">
-                No seat caps, no feature flags, no license keys, no phone-home.
+              <p class="small">No seat caps, no feature flags, no license keys, no phone-home.</p>
+            </li>
+            <li class="cell plan">
+              <p class="plan-top">
+                <span class="plan-name">Team</span> <span class="pill pill--planned">PLANNED</span>
               </p>
-            </article>
-
-            <article class="plan" aria-labelledby="plan-team">
-              <div class="plan-top">
-                <h3 id="plan-team">Team</h3>
-                <span class="badge badge--planned">Planned</span>
-              </div>
-              <p class="plan-price">Hosted, paid<small>Pricing set with design partners.</small></p>
-              <ul>
+              <h3>Hosted, paid</h3>
+              <p class="plan-price">Pricing set with design partners.</p>
+              <ul class="ticks">
                 <li>Managed two-way sync with your project tool, code host and shared drive</li>
                 <li>A hosted git remote with encrypted backups and point-in-time restore</li>
                 <li>Hosted routines and agent runs, on your own model subscription or key</li>
                 <li>A team dashboard and an audit log of proposals and approvals</li>
                 <li>Sign-in with a common identity provider, email support</li>
               </ul>
-              <p class="plan-foot">Would run from a separate repository. Not built.</p>
-            </article>
-
-            <article class="plan" aria-labelledby="plan-enterprise">
-              <div class="plan-top">
-                <h3 id="plan-enterprise">Enterprise</h3>
-                <span class="badge badge--planned">Planned, later</span>
-              </div>
-              <p class="plan-price">Paid<small>Pricing set with design partners.</small></p>
-              <ul>
+              <p class="small">Would run from a separate repository. Not built.</p>
+            </li>
+            <li class="cell plan">
+              <p class="plan-top">
+                <span class="plan-name">Enterprise</span>
+                <span class="pill pill--planned">PLANNED</span>
+              </p>
+              <h3>Paid, later</h3>
+              <p class="plan-price">Pricing set with design partners.</p>
+              <ul class="ticks">
                 <li>Everything in Team</li>
                 <li>SAML and SCIM</li>
                 <li>A dedicated region, or a self-hosted copy of the Team services</li>
                 <li>A support contract and invoice billing</li>
               </ul>
-              <p class="plan-foot">Not built.</p>
-            </article>
-          </div>
-
-          <div class="comparable">
+              <p class="small">Not built.</p>
+            </li>
+          </ul>
+          <div class="plans-notes">
             <p>
               <strong>Pricing is not set.</strong> It will be set with design partners, and proposed
               only after at least five design partner conversations, as a decision record.
             </p>
-            <p class="muted small">
+            <p>
               For comparison only: open-core team tools charge about 3 to 13 US dollars per seat per
               month for their hosted team plans, from two vendors' own pricing pages checked on
               2026-11-30 (<a href="https://plane.so/pricing.md">Plane pricing</a>,
@@ -992,12 +719,10 @@ active until it links an approved spec (G2).</span></code></pre>
               page.
             </p>
           </div>
-
-          <h3 class="subhead">The free path for every paid need</h3>
-          <div class="table-wrap">
-            <table>
-              <caption class="visually-hidden">
-                Each planned paid feature beside the free way to meet the same need in core
+          <div class="table-scroll" tabindex="0" role="region" aria-labelledby="freepath-cap">
+            <table class="freepath">
+              <caption id="freepath-cap">
+                The free path for every paid need
               </caption>
               <thead>
                 <tr>
@@ -1025,9 +750,8 @@ active until it links an approved spec (G2).</span></code></pre>
               </tbody>
             </table>
           </div>
-
           <h3 class="subhead">Eight rules that keep the core trustworthy</h3>
-          <ol class="rules">
+          <ol class="rules-list">
             <li>
               <strong>Nothing leaves the core.</strong> A feature shipped under Apache-2.0 here is
               never removed, limited or moved behind a paid plan.
@@ -1061,8 +785,7 @@ active until it links an approved spec (G2).</span></code></pre>
               days of notice, and never for versions already released.
             </li>
           </ol>
-
-          <p class="source-line">
+          <p class="note">
             Source:
             <a
               href="https://github.com/grahamPatico/company-brain/blob/main/docs/specs/open-core.md"
@@ -1070,7 +793,7 @@ active until it links an approved spec (G2).</span></code></pre>
             >
             (draft). The pledge is written as
             <a href="https://github.com/grahamPatico/company-brain/blob/main/docs/open-core.md"
-              ><code>docs/open-core.md</code></a
+              >docs/open-core.md</a
             >
             and its decision record is still proposed, not accepted. Guide:
             <a href="docs/open-core-and-plans.html">Open core and plans</a>.
@@ -1078,142 +801,143 @@ active until it links an approved spec (G2).</span></code></pre>
         </div>
       </section>
 
-      <!-- 7. roadmap -->
-      <section id="roadmap" class="section" aria-labelledby="roadmap-title">
-        <div class="wrap">
-          <div class="section-head">
-            <p class="eyebrow">Roadmap</p>
-            <h2 id="roadmap-title">Where things stand.</h2>
-            <p class="lead">
-              If something is not under Built, assume it does not exist yet. The build plan is also
-              the experiment, and results will be published either way.
+      <!-- 8. roadmap -->
+      <section id="roadmap" class="band" aria-labelledby="roadmap-title">
+        <div class="frame">
+          <div class="head">
+            <p class="tag">ledger/work</p>
+            <h2 id="roadmap-title">Roadmap</h2>
+            <p class="intro">
+              If something is not under Built, assume it does not exist yet. The ten numbered items
+              under Planned are the proposed work items WI-0023 to WI-0032 in the ledger.
             </p>
           </div>
-
-          <div class="roadmap">
-            <div class="roadmap-col">
-              <h3><span class="badge badge--built">Built</span></h3>
-              <ul>
+          <div class="cells roadmap">
+            <div class="cell">
+              <h3>Built</h3>
+              <ul class="items">
                 <li>
-                  The ledger library<span>Record schemas, front matter, ids, validation</span>
+                  <span class="pill pill--built">BUILT</span> The ledger library: record schemas,
+                  front matter, ids, validation
                 </li>
-                <li>Gates G1 to G3<span>One owner, spec first, WIP cap</span></li>
                 <li>
-                  The <code>brain</code> CLI<span
-                    ><code>init</code>, <code>new</code>, <code>list</code>, <code>next</code>,
-                    <code>close</code>, <code>check</code> and more</span
-                  >
+                  <span class="pill pill--built">BUILT</span> Gates G1 to G3: one owner, spec first,
+                  WIP cap
                 </li>
-                <li>The MCP server<span>Three tools, read and propose only</span></li>
                 <li>
-                  This project's own ledger<span>Checked in CI with <code>brain check</code></span>
+                  <span class="pill pill--built">BUILT</span> The <code>brain</code> CLI:
+                  <code>init</code>, <code>new</code>, <code>list</code>, <code>next</code>,
+                  <code>close</code>, <code>stop</code>, <code>check</code>
+                </li>
+                <li>
+                  <span class="pill pill--built">BUILT</span> The MCP server: read and propose only
+                </li>
+                <li>
+                  <span class="pill pill--built">BUILT</span> This project's own ledger, checked in
+                  CI with <code>brain check</code>
                 </li>
               </ul>
             </div>
-            <div class="roadmap-col">
-              <h3><span class="badge badge--progress">In progress</span></h3>
-              <ul>
+            <div class="cell">
+              <h3>In progress</h3>
+              <ul class="items">
                 <li>
-                  Gates G4 to G6 and the learning loop<span
-                    >Draft pull requests, waiting on spec approval</span
-                  >
+                  <span class="pill pill--partly">PARTLY BUILT</span> Gates G4 to G6 and the
+                  learning loop (SPEC-0003, SPEC-0004)
                 </li>
                 <li>
-                  The workspace and the context brief<span>Draft pull request, SPEC-0010</span>
+                  <span class="pill pill--partly">PARTLY BUILT</span> The workspace and the context
+                  brief (SPEC-0010)
                 </li>
                 <li>
-                  The agent kit and Claude Code plugin<span>SPEC-0011, specified, being built</span>
+                  <span class="pill pill--partly">PARTLY BUILT</span> The agent kit and Claude Code
+                  plugin (SPEC-0011)
                 </li>
                 <li>
-                  Guides that stay current<span
-                    >SPEC-0012, with review dates and a monthly routine</span
-                  >
+                  <span class="pill pill--partly">PARTLY BUILT</span> This site and guides that stay
+                  current (SPEC-0012, SPEC-0014)
                 </li>
-                <li>The open core pledge<span>SPEC-0013, draft</span></li>
+                <li>
+                  <span class="pill pill--partly">PARTLY BUILT</span> The open core pledge, written
+                  down (SPEC-0013)
+                </li>
               </ul>
+              <p class="small">
+                Each is built in a draft pull request and waits on its spec being approved.
+              </p>
             </div>
-            <div class="roadmap-col">
-              <h3><span class="badge badge--planned">Planned</span></h3>
-              <ul>
+            <div class="cell">
+              <h3>Planned</h3>
+              <ol class="items items--ranked">
                 <li>
-                  Connectors<span
-                    >Import, export and sync for a project tool, a code host and a shared
-                    drive</span
-                  >
+                  <span class="pill pill--planned">PLANNED</span> <span class="wi">WI-0023</span> A
+                  proposal inbox: <code>brain proposals</code>, approve and reject, run by a person
                 </li>
-                <li>Daily digest and a search index<span>Rest of Phase 1</span></li>
-                <li>Approval Inbox and more gates<span>Phase 2</span></li>
-                <li>Team plan<span>Hosted sync, backups, runs, audit log</span></li>
-                <li>Enterprise plan<span>SAML, SCIM, dedicated region</span></li>
+                <li>
+                  <span class="pill pill--planned">PLANNED</span>
+                  <span class="wi">WI-0024</span> Run one real six-step project through the agent
+                  kit in three fresh sessions
+                </li>
+                <li>
+                  <span class="pill pill--planned">PLANNED</span>
+                  <span class="wi">WI-0025</span> The weekly review and the daily digest:
+                  <code>brain review</code>, <code>brain digest</code>
+                </li>
+                <li>
+                  <span class="pill pill--planned">PLANNED</span>
+                  <span class="wi">WI-0026</span> Freshness and exit-clock checks in
+                  <code>brain check</code>
+                </li>
+                <li>
+                  <span class="pill pill--planned">PLANNED</span> <span class="wi">WI-0027</span> A
+                  small-team checker mode and the key gates enforced in CI
+                </li>
+                <li>
+                  <span class="pill pill--planned">PLANNED</span>
+                  <span class="wi">WI-0028</span> Create and edit records, bodies included, in
+                  <code>brain app</code>
+                </li>
+                <li>
+                  <span class="pill pill--planned">PLANNED</span>
+                  <span class="wi">WI-0029</span> Render docs from facts and scan for stale claims:
+                  <code>brain render</code>, <code>brain scan</code>
+                </li>
+                <li>
+                  <span class="pill pill--planned">PLANNED</span>
+                  <span class="wi">WI-0030</span> Read-in connectors and one-shot importers for the
+                  code host, the project tool and the shared drive
+                </li>
+                <li>
+                  <span class="pill pill--planned">PLANNED</span> <span class="wi">WI-0031</span> A
+                  weekly retro that turns misses into proposed checks: <code>brain retro</code>
+                </li>
+                <li>
+                  <span class="pill pill--planned">PLANNED</span> <span class="wi">WI-0032</span> A
+                  step runner for any model, with worktree isolation and hard budgets:
+                  <code>brain run</code>
+                </li>
+              </ol>
+              <ul class="items">
+                <li>
+                  <span class="pill pill--planned">PLANNED</span> The CLI renamed to
+                  <code>headway</code>, with <code>brain</code> kept as an alias
+                </li>
+                <li>
+                  <span class="pill pill--planned">PLANNED</span> Packages published under an npm
+                  scope still to be chosen (plain <code>headway</code> is taken)
+                </li>
+                <li>
+                  <span class="pill pill--planned">PLANNED</span> A star count written into this
+                  page at build time, and a commit stamp in the footer
+                </li>
+                <li>
+                  <span class="pill pill--planned">PLANNED</span> Continuous two-way sync with your
+                  tools, the Team plan and the Enterprise plan
+                </li>
               </ul>
             </div>
           </div>
-
-          <div class="faq">
-            <h3 class="subhead" style="margin-top: 0">Questions</h3>
-            <details>
-              <summary>Is it ready for my team?</summary>
-              <div>
-                <p>
-                  Not as a finished product. The core pieces run, but nobody has tested these rules
-                  together on real work yet. That is what design partners are for.
-                </p>
-              </div>
-            </details>
-            <details>
-              <summary>Does it replace our project tool or shared drive?</summary>
-              <div>
-                <p>
-                  No. Your pages stay where they are. The ledger records what is true, who owns it
-                  and which pages repeat it, and flags those pages when a fact changes.
-                </p>
-              </div>
-            </details>
-            <details>
-              <summary>Can an agent approve its own work?</summary>
-              <div>
-                <p>
-                  No. The MCP server has no approve tool, the prompts in the agent kit forbid it,
-                  the verifier has read-only tools, and a step cannot be closed without a passing
-                  verification. The CLI cannot tell a person from an agent at the keyboard, so pull
-                  request review by a person who is not the owner is the last guard.
-                </p>
-              </div>
-            </details>
-            <details>
-              <summary>Which AI models does it work with?</summary>
-              <div>
-                <p>
-                  Any. Claude Code gets a plugin with subagents. Other coding agents follow
-                  <code>AGENTS.md</code>. Any chat model can take <code>brain brief</code> as its
-                  first message.
-                </p>
-              </div>
-            </details>
-            <details>
-              <summary>Does it send my data anywhere?</summary>
-              <div>
-                <p>
-                  No. The workspace binds to 127.0.0.1, and rule 7 of the pledge says the core makes
-                  no network request you did not ask for. This page also loads nothing from other
-                  sites and sets no cookies.
-                </p>
-              </div>
-            </details>
-            <details>
-              <summary>How do the docs keep up with new AI tooling?</summary>
-              <div>
-                <p>
-                  Every guide shows when it was last reviewed and the sources it rests on, and a
-                  check fails the build when a review date goes stale. Planned next: tooling facts
-                  as FACT records in a tooling matrix with pinned versions, a monthly routine that
-                  re-checks them, and gate G6 flagging every guide that repeats a fact that changed.
-                </p>
-              </div>
-            </details>
-          </div>
-
-          <p class="source-line">
+          <p class="note">
             Source: the
             <a href="https://github.com/grahamPatico/company-brain#status">README status table</a>
             and the project's own
@@ -1222,77 +946,43 @@ active until it links an approved spec (G2).</span></code></pre>
         </div>
       </section>
 
-      <!-- 8. interested -->
-      <section id="interested" class="section section--tint" aria-labelledby="interested-title">
-        <div class="wrap interested-grid">
-          <div>
-            <p class="eyebrow">Design partners</p>
+      <!-- 9. interested -->
+      <section id="interested" class="band" aria-labelledby="interested-title">
+        <div class="frame interested-grid">
+          <div class="head">
+            <p class="tag">Design partners</p>
             <h2 id="interested-title">Interested?</h2>
-            <p class="lead">
+            <p class="intro">
               We are looking for small teams, two to ten people, willing to run a weekly review from
               the ledger for at least four weeks and say what happened, good or bad.
             </p>
-            <ul class="what-happens">
+            <ul class="plain-list">
               <li>
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  aria-hidden="true"
-                  focusable="false"
-                >
-                  <path d="M4 5h16v11H8l-4 4z" />
-                </svg>
-                <p>
-                  The form opens a design partner issue on GitHub with your answers filled in. You
-                  review it and submit it there.
-                </p>
+                The form opens a design partner issue on GitHub with your answers filled in. You
+                review it and submit it there.
               </li>
               <li>
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  aria-hidden="true"
-                  focusable="false"
-                >
-                  <circle cx="12" cy="12" r="9" />
-                  <path d="M12 7v5l3 2" />
-                </svg>
-                <p>
-                  The owner aims to reply on the issue within 7 days. Being on the list costs
-                  nothing and promises nothing.
-                </p>
+                The owner aims to reply on the issue within 7 days. Being on the list costs nothing
+                and promises nothing.
               </li>
               <li>
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  aria-hidden="true"
-                  focusable="false"
-                >
-                  <path d="M6 3h9l4 4v14H6z" />
-                  <path d="M9 12h7M9 16h5" />
-                </svg>
-                <p>
-                  Conversations are summarized in the ledger with no personal data, and they shape
-                  the plans and the price.
-                </p>
+                Conversations are summarized in the ledger with no personal data, and they shape the
+                plans and the price.
               </li>
             </ul>
+            <div class="star-block">
+              <p>Not ready to talk? Star the repository to follow along.</p>
+              <a class="star star--large" href="https://github.com/grahamPatico/company-brain">
+                <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+                  <path
+                    d="M8 1.4 9.82 6.09 14.85 6.38 10.95 9.56 12.23 14.42 8 11.7 3.77 14.42 5.05 9.56 1.15 6.38 6.18 6.09Z"
+                  />
+                </svg>
+                Star on GitHub
+              </a>
+            </div>
           </div>
-
-          <div class="form-card">
+          <div class="form-panel">
             <form
               action="https://github.com/grahamPatico/company-brain/issues/new"
               method="get"
@@ -1302,7 +992,6 @@ active until it links an approved spec (G2).</span></code></pre>
               <input type="hidden" name="template" value="design-partner.yml" />
               <input type="hidden" name="labels" value="design-partner" />
               <input type="hidden" name="title" value="design partner: " />
-
               <div class="field">
                 <label for="f-team">Team size</label>
                 <select id="f-team" name="team" required>
@@ -1314,7 +1003,6 @@ active until it links an approved spec (G2).</span></code></pre>
                   <option>More than 25</option>
                 </select>
               </div>
-
               <div class="field">
                 <label for="f-tools">Tools in use</label>
                 <p class="hint" id="f-tools-hint">
@@ -1327,7 +1015,6 @@ active until it links an approved spec (G2).</span></code></pre>
                   required
                 ></textarea>
               </div>
-
               <div class="field">
                 <label for="f-project">The big project you want finished</label>
                 <p class="hint" id="f-project-hint">
@@ -1340,27 +1027,13 @@ active until it links an approved spec (G2).</span></code></pre>
                   required
                 ></textarea>
               </div>
-
               <div class="notice" id="f-notice">
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                  stroke-linecap="round"
-                  aria-hidden="true"
-                  focusable="false"
-                >
-                  <path d="M12 3 2 20h20z" stroke-linejoin="round" />
-                  <path d="M12 10v4M12 17v.5" />
-                </svg>
                 <p>
                   <strong>This list is public.</strong> Your answers become a public GitHub issue
                   under your account. Do not include private or customer details. We ask for no
                   email; we reply on the issue.
                 </p>
               </div>
-
               <div class="form-actions">
                 <button class="btn btn--primary" type="submit" aria-describedby="f-notice">
                   Open the issue on GitHub
@@ -1377,22 +1050,32 @@ active until it links an approved spec (G2).</span></code></pre>
       </section>
     </main>
 
-    <footer class="site-footer">
-      <div class="wrap">
+    <footer class="foot">
+      <div class="frame foot-grid">
         <div>
           <p>
-            <strong>company-brain</strong>. Apache License 2.0. Copyright 2026 The company-brain
-            authors.
+            <strong>Headway</strong>, built in the
+            <a href="https://github.com/grahamPatico/company-brain">company-brain</a> repository.
+            <a href="https://github.com/grahamPatico/company-brain/blob/main/LICENSE"
+              >Apache License 2.0</a
+            >. Copyright 2026 The company-brain authors.
           </p>
           <p>
             This page is plain files: it loads nothing from other sites, runs no analytics and sets
             no cookies.
           </p>
+          <p class="stamp">
+            Last reviewed <time datetime="2026-11-30">2026-11-30</time>
+            <span class="pill pill--planned">PLANNED</span> commit stamp
+          </p>
         </div>
         <nav aria-label="Footer">
           <ul>
-            <li><a href="https://github.com/grahamPatico/company-brain">GitHub</a></li>
             <li><a href="docs/index.html">Guides</a></li>
+            <li><a href="https://github.com/grahamPatico/company-brain">Repository</a></li>
+            <li>
+              <a href="https://github.com/grahamPatico/company-brain/blob/main/LICENSE">License</a>
+            </li>
             <li>
               <a href="https://github.com/grahamPatico/company-brain/blob/main/AGENTS.md"
                 >AGENTS.md</a

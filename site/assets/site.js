@@ -1,4 +1,4 @@
-// company-brain site script (SPEC-0012, REQ-177).
+// Site script for the Headway landing page and the guides (SPEC-0012 REQ-177, SPEC-0014 REQ-210).
 // Only the theme switch. The page is complete without it: with scripts off the
 // theme follows the system setting and the switch stays hidden.
 (function () {

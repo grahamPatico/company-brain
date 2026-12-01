@@ -134,7 +134,7 @@ describe('the guides', () => {
     it('REQ-184 a rendered guide has its header, sidebar, contents, meta line, sources, pager and edit link', () => {
       expect(built.status, built.out).toBe(0);
       // Header with the site name and a link home.
-      expect(page).toMatch(/<a class="brand" href="\.\.\/index\.html">[\s\S]*?company-brain<\/a>/);
+      expect(page).toMatch(/<a class="brand" href="\.\.\/index\.html">[\s\S]*?Headway<\/a>/);
       // Sidebar lists every guide, with the current one marked.
       for (const g of guides) expect(page, g.name).toContain(`href="${g.name}.html"`);
       expect(page).toMatch(/href="tooling-matrix\.html" aria-current="page"/);
@@ -167,9 +167,12 @@ describe('the guides', () => {
       );
     });
 
-    it('REQ-185 guides and the landing page share one hand-written stylesheet and load nothing from another host', () => {
+    it('REQ-185 REQ-206 guides keep the hand-written site.css, the landing page links only headway.css, and nothing loads from another host', () => {
       expect(page).toContain('<link rel="stylesheet" href="../assets/site.css">');
-      expect(read('site/index.html')).toMatch(/<link[^>]+href="assets\/site\.css"/);
+      // SPEC-0014 REQ-206 and REQ-222: the landing page has its own stylesheet.
+      const landing = read('site/index.html');
+      expect(landing).toMatch(/<link[^>]+href="assets\/headway\.css"/);
+      expect(landing).not.toMatch(/<link[^>]+href="assets\/site\.css"/);
       // Nothing but local files is loaded by a guide page.
       for (const m of page.matchAll(
         /<(?:script|link|img|iframe)\b[^>]*\s(?:src|href)="([^"]+)"/g,
