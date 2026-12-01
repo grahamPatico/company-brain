@@ -1,6 +1,6 @@
 // SPEC-0025 the day, week and month to-do list (REQ-476). One fixture ledger, today fixed at
 // 2026-12-01, and the exact ids in every section for each horizon.
-import { open, readdir, stat } from 'node:fs/promises';
+import { open, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -189,9 +189,9 @@ describe('buildTodo (REQ-476)', () => {
 async function snapshot(root: string): Promise<Record<string, string>> {
   const out: Record<string, string> = {};
   const walk = async (dir: string): Promise<void> => {
-    for (const name of await readdir(dir)) {
-      const path = join(dir, name);
-      if ((await stat(path)).isDirectory()) {
+    for (const entry of await readdir(dir, { withFileTypes: true })) {
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) {
         await walk(path);
         continue;
       }
