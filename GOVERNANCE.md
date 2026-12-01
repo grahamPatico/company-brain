@@ -61,6 +61,16 @@ Some rules depend on settings that live on GitHub, not in this repository. When 
 - makes the CI and DCO checks required status checks for `main`;
 - turns on private vulnerability reporting (see [SECURITY.md](SECURITY.md)).
 
+## Changing the open core rules
+
+The [open core pledge](docs/open-core.md) lists what is free forever under Apache-2.0 and the eight rules that keep it so (SPEC-0013, proposed in DEC-0010 and ADR 0006). Rule 8 says how those rules may change:
+
+- Changing any rule needs a superseding decision record (an ADR and a `DEC-` record) that goes through the decision process above.
+- The change is announced in the repository at least 30 days before it takes effect.
+- A change never applies to versions already released. Code released under Apache-2.0 stays available under Apache-2.0.
+
+Only the maintainer can decide such a change, and never an agent. While the project has one maintainer, the 30 days of public notice is the check on that call; once a second maintainer exists, a change to these rules also needs their written agreement in the decision record.
+
 ## Changing this document
 
 Changes to governance follow the decision process above, with an ADR.

@@ -6,37 +6,49 @@ body:
   - type: markdown
     attributes:
       value: |
+        This issue is public. Private or customer details do not belong in it.
         Design partners run the rhythm on real work and report what helps and what gets in the way.
-        This issue is public. Do not share private details about your organization here.
-        We will follow up in this thread.
+        Please leave out contact details too: we reply in this thread. Being on the list costs nothing and promises nothing.
   - type: input
     id: team
     attributes:
       label: Team size
       description: How many people would take part.
-      placeholder: '2 to 6'
+      placeholder: '2 to 5'
     validations:
       required: true
+  - type: textarea
+    id: tools
+    attributes:
+      label: Tools in use
+      description: Your project tool, code host, shared drive and anything else, in general terms.
+    validations:
+      required: true
+  - type: textarea
+    id: project
+    attributes:
+      label: The big project you want finished
+      description: What should it do for your team? Keep it general.
+    validations:
+      required: true
+  - type: checkboxes
+    id: team-features
+    attributes:
+      label: Which planned Team features would matter to you
+      description: None of these is built. Your answer helps decide what to build first.
+      options:
+        - label: Managed sync with the project tool, code host and shared drive we already use
+        - label: A hosted git remote for the ledger with backups and restore
+        - label: Hosted routines and agent runs
+        - label: A team dashboard and an audit log of proposals and approvals
+        - label: Sign-in with our identity provider
   - type: input
-    id: kind-of-work
+    id: price
     attributes:
-      label: Kind of work
-      description: In general terms, for example software, support, operations or hardware.
+      label: What you would expect to pay per seat per month
+      description: Optional. No price is set; this is one input to setting it.
     validations:
-      required: true
-  - type: textarea
-    id: today
-    attributes:
-      label: How you track work today
-      description: Tools and habits, in general terms.
-    validations:
-      required: true
-  - type: textarea
-    id: hope
-    attributes:
-      label: What you hope this fixes
-    validations:
-      required: true
+      required: false
   - type: dropdown
     id: start
     attributes:

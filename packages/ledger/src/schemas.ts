@@ -161,6 +161,10 @@ export const workItemSchema = z
     snoozed_until: isoDate.optional(),
     /** A routine repeats this often; its due date is the next occurrence. */
     every: z.enum(ROUTINE_EVERY).optional(),
+    /** How a step is checked: a command to run or an outcome to observe (SPEC-0011). */
+    done_test: nonEmpty.optional(),
+    /** The order of a step under its parent project; steps that share a number run together. */
+    step: z.number().int().positive().optional(),
   })
   .superRefine((item, ctx) => {
     if (item.kind === 'routine' && item.every === undefined) {
@@ -362,6 +366,7 @@ export const FIELD_ORDER: readonly string[] = [
   'updated',
   'goal',
   'parent',
+  'step',
   'spec',
   'work_item',
   'metric',

@@ -1,0 +1,17 @@
+{
+  "name": "company-brain",
+  "owner": {
+    "name": "company-brain contributors"
+  },
+  "metadata": {
+    "description": "Plugins for working on a company-brain ledger with agents."
+  },
+  "plugins": [
+    {
+      "name": "company-brain",
+      "source": "./plugins/company-brain",
+      "description": "Finish big projects with agents: an orchestrator, a step-worker, a separate verifier and a researcher, working from a company-brain ledger. Agents read and propose; a person approves.",
+      "license": "Apache-2.0"
+    }
+  ]
+}

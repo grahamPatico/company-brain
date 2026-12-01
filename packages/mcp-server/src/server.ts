@@ -2,8 +2,11 @@ import { createRequire } from 'node:module';
 import {
   contextBrief,
   findRecord,
+  formatProgress,
   GateError,
   loadLedger,
+  projectProgress,
+  taskBrief,
   todayIso,
   proposeRecord,
   queryRecords,
@@ -11,7 +14,7 @@ import {
   type OperationOptions,
   type ProposeResult,
 } from '@company-brain/ledger';
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { McpServer, ResourceTemplate } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 
@@ -28,6 +31,21 @@ export const TOOL_NAMES = ['ledger_get', 'ledger_query', 'ledger_propose'] as co
 
 /** The resource that briefs a new agent session on where things stand (REQ-148). */
 export const CONTEXT_URI = 'ledger://context';
+
+/** Resource templates for one work item's brief and one project's progress (REQ-170). */
+export const BRIEF_URI_TEMPLATE = 'ledger://brief/{id}';
+export const PROJECT_URI_TEMPLATE = 'ledger://project/{id}';
+
+/** A record id as it may appear in a resource URI. Anything else is refused before the ledger is read. */
+const RESOURCE_ID = /^[A-Z]{2,5}-\d{1,6}$/;
+
+function resourceId(value: string | string[] | undefined): string {
+  const id = Array.isArray(value) ? value[0] : value;
+  if (id === undefined || !RESOURCE_ID.test(id)) {
+    throw new Error('the resource needs a record id such as WI-0012');
+  }
+  return id;
+}
 
 const { version } = createRequire(import.meta.url)('../package.json') as { version: string };
 
@@ -224,6 +242,54 @@ export function createServer(options: ServerOptions): McpServer {
           uri: uri.href,
           mimeType: 'text/markdown',
           text: contextBrief(await loadLedger(options.ledgerRoot), options.today ?? todayIso()),
+        },
+      ],
+    }),
+  );
+
+  // REQ-170: the same text as `brain brief <id>` and `brain project <id>`. Resources, not tools,
+  // so the tool list stays read and propose only (REQ-030).
+  server.registerResource(
+    'brief',
+    new ResourceTemplate(BRIEF_URI_TEMPLATE, { list: undefined }),
+    {
+      title: 'Brief for one work item',
+      description:
+        'The whole handoff for one work item or project step, as Markdown: objective, boundaries, output format, done test, and the linked spec, facts and decisions. Same text as "brain brief <id>".',
+      mimeType: 'text/markdown',
+    },
+    async (uri, variables) => ({
+      contents: [
+        {
+          uri: uri.href,
+          mimeType: 'text/markdown',
+          text: taskBrief(
+            await loadLedger(options.ledgerRoot),
+            resourceId(variables.id),
+            options.today ?? todayIso(),
+          ),
+        },
+      ],
+    }),
+  );
+
+  server.registerResource(
+    'project',
+    new ResourceTemplate(PROJECT_URI_TEMPLATE, { list: undefined }),
+    {
+      title: 'Progress of one project',
+      description:
+        'Steps done and total for one project, then the next ready steps, the steps waiting on verification, the steps sent back and the blocked steps. Same text as "brain project <id>".',
+      mimeType: 'text/plain',
+    },
+    async (uri, variables) => ({
+      contents: [
+        {
+          uri: uri.href,
+          mimeType: 'text/plain',
+          text: formatProgress(
+            projectProgress(await loadLedger(options.ledgerRoot), resourceId(variables.id)),
+          ),
         },
       ],
     }),

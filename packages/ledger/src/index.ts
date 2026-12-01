@@ -9,3 +9,6 @@ export * from './learning.js';
 export * from './propagation.js';
 export * from './agenda.js';
 export * from './context.js';
+export * from './steps.js';
+export * from './project.js';
+export * from './brief.js';

@@ -9,9 +9,11 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { checkLedger, loadLedger, stringifyRecord } from '@company-brain/ledger';
 import {
+  BRIEF_URI_TEMPLATE,
   CONTEXT_URI,
   createServer,
   LIMITS,
+  PROJECT_URI_TEMPLATE,
   resolveLedgerRoot,
   SERVER_VERSION,
   TOOL_NAMES,
@@ -93,6 +95,25 @@ describe('mcp server', () => {
     const { contents } = await client.readResource({ uri: CONTEXT_URI });
     expect(contents[0]).toMatchObject({ mimeType: 'text/markdown' });
     expect(JSON.stringify(contents[0])).toContain('# Where things stand (2026-11-30)');
+  });
+
+  it('REQ-170 exposes the brief and project resource templates, and the tool list is unchanged', async () => {
+    const { resourceTemplates } = await client.listResourceTemplates();
+    expect(resourceTemplates.map((t) => t.uriTemplate).sort()).toEqual([
+      BRIEF_URI_TEMPLATE,
+      PROJECT_URI_TEMPLATE,
+    ]);
+    const { tools } = await client.listTools();
+    expect(tools.map((t) => t.name).sort()).toEqual([...TOOL_NAMES].sort());
+
+    const brief = await client.readResource({ uri: 'ledger://brief/WI-0001' });
+    expect(brief.contents[0]).toMatchObject({ mimeType: 'text/markdown' });
+    expect(JSON.stringify(brief.contents[0])).toContain('Existing task');
+
+    // WI-0001 is a task, not a project, and the ids below are not record ids: each is refused.
+    await expect(client.readResource({ uri: 'ledger://project/WI-0001' })).rejects.toThrow();
+    await expect(client.readResource({ uri: 'ledger://brief/WI-0404' })).rejects.toThrow();
+    await expect(client.readResource({ uri: 'ledger://brief/..%2Fconfig' })).rejects.toThrow();
   });
 
   it('REQ-031 gets a record', async () => {

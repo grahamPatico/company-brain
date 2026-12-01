@@ -22,6 +22,8 @@ A plain-text ledger in git plus a harness (a library, a CLI called `brain` and a
 packages/ledger/       @company-brain/ledger      schemas, front matter, ids, gates, validation
 packages/cli/          @company-brain/cli         the `brain` command
 packages/mcp-server/   @company-brain/mcp-server  ledger_get, ledger_query, ledger_propose, ledger://context
+plugins/company-brain/ the Claude Code plugin: skills, subagents and the MCP config (SPEC-0011)
+site/                  the landing page; scripts/build-docs.mjs renders docs/guide into site/docs (SPEC-0012)
 packages/app/          @company-brain/app         the local workspace server (brain app) and its static UI in public/
 examples/demo/ledger/  a fictional company to try the workspace on
 ledger/                this project's own ledger (config.yaml plus one folder per record type)
@@ -51,6 +53,15 @@ pnpm run ci         # everything above, in order; must pass before you hand work
 - Read with `brain list`, `brain check`, or the MCP tools `ledger_get` and `ledger_query`.
 - Propose with `ledger_propose` (MCP) or by adding a record with status `proposed` in a pull request. Proposals for existing records go to `ledger/proposals/<ID>-<n>.md`.
 - Run `pnpm check:ledger` after any change under `ledger/`.
+
+## Working on a project step
+
+A big project is a work item of kind `project` whose child steps each carry a `done_test` (SPEC-0011, draft).
+
+- Run `brain project <id>` to see what is done, what is ready next, what waits on verification and what was sent back. Start from that, never from chat memory.
+- Run `brain brief <step-id>` and do that one step and nothing else. The brief is the whole handoff.
+- When the step is finished, write the result with `brain step-report <step-id> --file <path>`. A different agent with a fresh context checks the done test and records it with `brain step-verify`.
+- Never change a step's `done_test` or status. A person closes the step, and `brain close` refuses a step without a passing Verification.
 
 ## Gates you must respect
 
