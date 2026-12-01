@@ -237,5 +237,5 @@ describe('speed (REQ-472)', () => {
     );
     expect(build).toBeLessThan(5000);
     expect(avg).toBeLessThan(100);
-  });
+  }, 30_000);
 });

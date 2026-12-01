@@ -23,6 +23,7 @@ import { metricsSnapshot, type MetricsSnapshot } from './propagation.js';
 import { listProposedInPlace, type ProposalEntry, type ProposalKind } from './proposals.js';
 import { readRetroSection } from './retro.js';
 import { isIsoDate, type Miss, type Review, type WorkItem } from './schemas.js';
+import type { SignalSummary } from './signals.js';
 import {
   checkerProof,
   hasProofChecker,
@@ -174,11 +175,18 @@ export interface Digest {
   wip: DigestWip[];
   closed: DigestClosed[];
   review: DigestReview;
+  /** The local signal summary the caller read, when it passed one (SPEC-0027, REQ-496). */
+  local?: SignalSummary;
 }
 
 export interface DigestOptions {
   /** Keep only what belongs to this person (REQ-271). */
   person?: string;
+  /**
+   * A local signal summary the caller read beforehand (SPEC-0027, REQ-496). The digest stays
+   * pure: it never reads the signal file itself.
+   */
+  signals?: SignalSummary;
 }
 
 function isWorkItem(record: LedgerRecord): record is LedgerRecord<WorkItem> {
@@ -376,6 +384,7 @@ export function buildDigest(
       .map((w) => ({ ...w, overCap: w.active > w.cap })),
     closed: closedBetween(ledger, addDays(today, -1), today).filter((c) => mine(c.owner)),
     review: reviewStatus(ledger, today),
+    ...(options.signals !== undefined ? { local: options.signals } : {}),
   };
 }
 
@@ -461,6 +470,20 @@ export function formatDigest(digest: Digest, ledgerLabel: string): string {
   for (const [heading, count, lines] of digestSections(digest)) {
     out.push('', `${heading} (${String(count)})`);
     out.push(...(lines.length > 0 ? lines.map((l) => `  ${l}`) : ['  None.']));
+  }
+  const local = digest.local;
+  if (local !== undefined) {
+    const total =
+      local.zeroHit.count + local.staleOpens.count + local.flags.count + local.gateRefusals.count;
+    if (total > 0) {
+      const repeated = local.zeroHit.queries.filter((q) => q.count >= 3).length;
+      const hot = local.staleOpens.records.filter((r) => r.count >= 5).length;
+      out.push(
+        '',
+        'Local friction (14 days, this machine)',
+        `  ${String(local.zeroHit.count)} zero-hit searches (${String(repeated)} repeated 3 or more times), ${String(local.staleOpens.count)} opens while stale or out of sync (${String(hot)} records 5 or more times), ${String(local.flags.records.length)} flagged records, ${String(local.gateRefusals.count)} gate refusals. See brain signals.`,
+      );
+    }
   }
   return `${out.join('\n')}\n`;
 }

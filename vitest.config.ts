@@ -16,5 +16,9 @@ export default defineConfig({
     include: ['packages/*/test/**/*.test.ts'],
     environment: 'node',
     restoreMocks: true,
+    // Local signals (SPEC-0027) are off for every test, so no test writes a .brain folder into
+    // the repository. A signal test turns them on with vi.stubEnv for a ledger in a temp folder.
+    env: { BRAIN_NO_SIGNALS: '1' },
+    unstubEnvs: true,
   },
 });

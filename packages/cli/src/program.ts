@@ -1,6 +1,6 @@
 import { execFile, spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { resolve } from 'node:path';
+import { relative as relativePath, resolve } from 'node:path';
 import { readFile, writeFile } from 'node:fs/promises';
 import { createInterface } from 'node:readline/promises';
 import { startWorkspace } from '@company-brain/app';
@@ -69,6 +69,7 @@ import {
   prepareReview,
   addDays,
   GATES_NOTE,
+  GATES_NOTE_WITH_SIGNALS,
   RETRO_DEFAULT_DAYS,
   repeatWindows,
   runRetro,
@@ -100,6 +101,20 @@ import {
   searchLedger,
   SEARCH_MAX_LIMIT,
   type TodoHorizon,
+  clearSignals,
+  FLAG_REASONS,
+  readSignals,
+  recordSignal,
+  refusalSignals,
+  signalsEnabled,
+  signalsInWindow,
+  signalsPath,
+  summarizeSignals,
+  SIGNALS_SUMMARY_DAYS,
+  type FlagReason,
+  type Signal,
+  type SignalInput,
+  type SignalSummary,
 } from '@company-brain/ledger';
 import { formatGuard, GuardUsageError, runGuard } from './guard.js';
 import { brainRun, brainRuns, type SignalSource } from './runner.js';
@@ -335,6 +350,12 @@ export function createProgram(context: RunContext = {}): Command {
 
   /** The ledger path as the user gave it, so output does not leak absolute local paths. */
   const label = (): string => program.opts<GlobalOptions>().ledger;
+
+  /** Record one local signal (SPEC-0027). Never fails the command; off with BRAIN_NO_SIGNALS=1. */
+  const signal = async (input: SignalInput): Promise<void> => {
+    const { root, options } = globals();
+    await recordSignal(root, input, { env, ...(options.today ? { today: options.today } : {}) });
+  };
 
   const report = (result: WriteResult, verb: string, json: boolean | undefined): void => {
     if (json) {
@@ -1257,6 +1278,8 @@ export function createProgram(context: RunContext = {}): Command {
           ...(opts.owner !== undefined ? { owner: opts.owner } : {}),
           limit,
         });
+        // A zero-hit query is a local signal (SPEC-0027, REQ-491); the output is unchanged.
+        if (result.total === 0) await signal({ kind: 'search_zero', source: 'cli', query });
         if (opts.json) {
           println(JSON.stringify(result, null, 2));
           return;
@@ -1674,12 +1697,14 @@ export function createProgram(context: RunContext = {}): Command {
         throw new UsageError(`${opts.person} is not an owner in config.yaml`);
       }
       const today = options.today ?? todayIso();
-      const digest = buildDigest(
-        ledger,
-        await listProposals(ledger, today),
-        today,
-        opts.person !== undefined ? { person: opts.person } : {},
-      );
+      // The local friction line (SPEC-0027, REQ-496): read here, so the digest stays pure.
+      const local = signalsEnabled(env)
+        ? summarizeSignals(await readSignals(root), today)
+        : undefined;
+      const digest = buildDigest(ledger, await listProposals(ledger, today), today, {
+        ...(opts.person !== undefined ? { person: opts.person } : {}),
+        ...(local !== undefined ? { signals: local } : {}),
+      });
       if (opts.json) println(JSON.stringify(digest, null, 2));
       else out(formatDigest(digest, label()));
     });
@@ -1760,57 +1785,159 @@ export function createProgram(context: RunContext = {}): Command {
     .option('--dry-run', 'print what it would propose and write nothing')
     .option('--json', 'print JSON')
     .option('--as <handle>', 'the fallback owner (default: BRAIN_AS or the first owner)')
-    .action(async (opts: { since?: string; dryRun?: boolean; json?: boolean; as?: string }) => {
-      const { root, options } = globals();
-      const today = options.today ?? todayIso();
-      const since = dateArg(opts.since, '--since') ?? addDays(today, -RETRO_DEFAULT_DAYS);
-      if (since > today) {
-        throw new UsageError(`--since must be on or before ${today}, got "${since}"`);
-      }
-      const ledger = await loadLedger(root);
-      if (!ledger.config) {
-        throw new GateError('the ledger has no valid config.yaml; run "brain init" first');
-      }
-      // A named handle must be a present owner; with none named, runRetro picks the first
-      // present owner, so an owner who has left never becomes the fallback (REQ-372).
-      const named = opts.as ?? env.BRAIN_AS;
-      if (named !== undefined) {
-        const entry = ledger.config.owners.find((o) => o.handle === named);
-        if (entry === undefined) throw new UsageError(`${named} is not an owner in config.yaml`);
-        if (entry.left !== undefined) {
-          throw new UsageError(
-            `${named} left on ${entry.left}; pass --as with an owner who has not left`,
-          );
+    .option(
+      '--with-signals',
+      'also read local signals and rejected proposals (hot-stale, missing-topic, flagged-fact, proposal-churn); gate refusals are only counted',
+    )
+    .action(
+      async (opts: {
+        since?: string;
+        dryRun?: boolean;
+        json?: boolean;
+        as?: string;
+        withSignals?: boolean;
+      }) => {
+        const { root, options } = globals();
+        const today = options.today ?? todayIso();
+        const since = dateArg(opts.since, '--since') ?? addDays(today, -RETRO_DEFAULT_DAYS);
+        if (since > today) {
+          throw new UsageError(`--since must be on or before ${today}, got "${since}"`);
         }
+        const ledger = await loadLedger(root);
+        if (!ledger.config) {
+          throw new GateError('the ledger has no valid config.yaml; run "brain init" first');
+        }
+        // A named handle must be a present owner; with none named, runRetro picks the first
+        // present owner, so an owner who has left never becomes the fallback (REQ-372).
+        const named = opts.as ?? env.BRAIN_AS;
+        if (named !== undefined) {
+          const entry = ledger.config.owners.find((o) => o.handle === named);
+          if (entry === undefined) throw new UsageError(`${named} is not an owner in config.yaml`);
+          if (entry.left !== undefined) {
+            throw new UsageError(
+              `${named} left on ${entry.left}; pass --as with an owner who has not left`,
+            );
+          }
+        }
+        const result = await runRetro(root, {
+          since,
+          today,
+          ...(named !== undefined ? { as: named } : {}),
+          ...(opts.dryRun ? { dryRun: true } : {}),
+          ...(opts.withSignals ? { withSignals: true, env } : {}),
+        });
+        const after = await loadLedger(root);
+        const allTime = repeatReport(after);
+        const windows = repeatWindows(after, today);
+        if (opts.json) {
+          println(
+            JSON.stringify(
+              {
+                since: result.since,
+                today: result.today,
+                dryRun: result.dryRun,
+                findings: result.findings,
+                counts: result.counts,
+                belowThreshold: result.belowThreshold,
+                unreadable: result.unreadable,
+                loadProblems: result.loadProblems,
+                gatesNote: result.signals !== undefined ? GATES_NOTE_WITH_SIGNALS : GATES_NOTE,
+                repeatRate: {
+                  allTime: { misses: allTime.misses, repeats: allTime.repeats, rate: allTime.rate },
+                  last28: windows.last28,
+                  prior28: windows.prior28,
+                },
+                written: result.written,
+                ...(result.signals !== undefined ? { signals: result.signals } : {}),
+              },
+              null,
+              2,
+            ),
+          );
+          return;
+        }
+        for (const line of retroLines(result, label(), allTime, windows)) println(line);
+      },
+    );
+
+  // SPEC-0027 (draft): a flag records a person's doubt as a local signal; it never edits a record.
+  program
+    .command('flag')
+    .description(
+      'flag a current fact or active surface as suspect; writes one local signal (.brain/signals.jsonl) and never changes the record',
+    )
+    .argument('<id>', 'a FACT or SURF id')
+    .requiredOption('--reason <reason>', FLAG_REASONS.join(', '))
+    .option('--note <text>', 'one short line (at most 120 characters)')
+    .action(async (id: string, opts: { reason: string; note?: string }) => {
+      if (!(FLAG_REASONS as readonly string[]).includes(opts.reason)) {
+        throw new UsageError(`--reason must be one of ${FLAG_REASONS.join(', ')}`);
       }
-      const result = await runRetro(root, {
-        since,
-        today,
-        ...(named !== undefined ? { as: named } : {}),
-        ...(opts.dryRun ? { dryRun: true } : {}),
-      });
-      const after = await loadLedger(root);
-      const allTime = repeatReport(after);
-      const windows = repeatWindows(after, today);
+      const { root, options } = globals();
+      const ledger = await loadLedger(root);
+      const record = findRecord(ledger, id);
+      const live =
+        (record?.type === 'fact' && record.data.status === 'current') ||
+        (record?.type === 'surface' && record.data.status === 'active');
+      if (record === undefined || !live) {
+        throw new UsageError(
+          `${oneLine(id).slice(0, 40)} is not a current fact or an active surface in ${label()}`,
+        );
+      }
+      if (!signalsEnabled(env)) {
+        println(`Signals are off (BRAIN_NO_SIGNALS=1); nothing recorded. ${id} is unchanged.`);
+        return;
+      }
+      const written = await recordSignal(
+        root,
+        {
+          kind: 'fact_flag',
+          source: 'cli',
+          id,
+          reason_code: opts.reason as FlagReason,
+          ...(opts.note !== undefined ? { note: opts.note } : {}),
+        },
+        { env, ...(options.today ? { today: options.today } : {}) },
+      );
+      println(
+        written
+          ? `Flagged ${id} (${opts.reason}) on this machine. ${id} is unchanged; brain retro --with-signals proposes a check.`
+          : `Could not write the local signal file; nothing recorded. ${id} is unchanged.`,
+      );
+    });
+
+  // SPEC-0027 (draft): read or clear the local signal file (REQ-493). Never touches the ledger.
+  program
+    .command('signals')
+    .description(
+      'show the local signals of the last 14 days (zero-hit searches, stale opens, flags, gate refusals), or clear them',
+    )
+    .option('--summary', 'only the counts')
+    .option('--clear', 'delete the local signal file')
+    .option('--json', 'print JSON')
+    .action(async (opts: { summary?: boolean; clear?: boolean; json?: boolean }) => {
+      if (opts.summary && opts.clear) throw new UsageError('give --summary or --clear, not both');
+      const { root, options } = globals();
+      const path = relativePath(cwd, signalsPath(root));
+      if (opts.clear) {
+        const had = await clearSignals(root);
+        if (opts.json) println(JSON.stringify({ file: path, cleared: had }, null, 2));
+        else println(had ? `Cleared ${path}.` : `No signal file at ${path}; nothing to clear.`);
+        return;
+      }
+      const today = options.today ?? todayIso();
+      const all = await readSignals(root);
+      const summary = summarizeSignals(all, today);
+      const recent = signalsInWindow(all, summary.from, today);
+      const on = signalsEnabled(env);
       if (opts.json) {
         println(
           JSON.stringify(
             {
-              since: result.since,
-              today: result.today,
-              dryRun: result.dryRun,
-              findings: result.findings,
-              counts: result.counts,
-              belowThreshold: result.belowThreshold,
-              unreadable: result.unreadable,
-              loadProblems: result.loadProblems,
-              gatesNote: GATES_NOTE,
-              repeatRate: {
-                allTime: { misses: allTime.misses, repeats: allTime.repeats, rate: allTime.rate },
-                last28: windows.last28,
-                prior28: windows.prior28,
-              },
-              written: result.written,
+              file: path,
+              recording: on,
+              ...(opts.summary ? {} : { events: recent }),
+              summary,
             },
             null,
             2,
@@ -1818,7 +1945,15 @@ export function createProgram(context: RunContext = {}): Command {
         );
         return;
       }
-      for (const line of retroLines(result, label(), allTime, windows)) println(line);
+      println(
+        `Local signals in ${path} (${on ? 'recording' : 'recording off: BRAIN_NO_SIGNALS=1'}), ${summary.from} to ${today}`,
+      );
+      if (!opts.summary) {
+        if (recent.length === 0) println('  No events.');
+        for (const e of recent) println(`  ${signalLine(e)}`);
+        println('');
+      }
+      for (const line of signalSummaryLines(summary)) println(line);
     });
 
   // SPEC-0018 (draft): the guard only reads two git refs and exits 0, 1 or 2 (REQ-297 to REQ-299).
@@ -2036,7 +2171,7 @@ export function createProgram(context: RunContext = {}): Command {
       if (!Number.isInteger(port) || port < 0 || port > 65535)
         throw new UsageError('--port must be 0 to 65535');
       const who = person(await loadLedger(root), opts.as);
-      const workspace = await startWorkspace({ root, port, as: who, ...options });
+      const workspace = await startWorkspace({ root, port, as: who, env, ...options });
       println(`company-brain workspace for ${label()} at ${workspace.url}`);
       println('Only this computer can reach it. Press Ctrl+C to stop.');
     });
@@ -2171,7 +2306,17 @@ function retroLines(
       `  cannot read: ${oneLine(p.file)} ${oneLine(p.message)}; retro does not see it, and a run without --dry-run writes nothing until it is fixed`,
     );
   }
-  lines.push(GATES_NOTE);
+  lines.push(result.signals !== undefined ? GATES_NOTE_WITH_SIGNALS : GATES_NOTE);
+  if (result.signals !== undefined) {
+    // SPEC-0027 (REQ-495): refusals are counted with a caveat and never become a finding.
+    const byGate = Object.entries(result.signals.gateRefusals);
+    lines.push(
+      `Gate refusals (local signals, ${String(result.signals.events)} events in the window): ${
+        byGate.length > 0 ? byGate.map(([g, n]) => `${g} ${String(n)}`).join(', ') : 'none'
+      }.`,
+      result.signals.caveat,
+    );
+  }
   const { last28, prior28 } = windows;
   const compare =
     last28.misses < RETRO_COMPARE_MIN || prior28.misses < RETRO_COMPARE_MIN
@@ -2189,6 +2334,69 @@ function retroLines(
     'Review them with: brain proposals --in-place',
   );
   return lines;
+}
+
+/** One local signal as a line of text; query and note are data, printed through oneLine. */
+function signalLine(e: Signal): string {
+  const head = `${e.ts.slice(0, 10)} ${e.source.padEnd(3)} ${e.kind.padEnd(12)}`;
+  switch (e.kind) {
+    case 'search_zero':
+      return `${head} "${oneLine(e.query)}"`;
+    case 'record_open':
+      return `${head} ${e.id}${e.stale ? ' stale' : ''}${e.out_of_sync ? ' out of sync' : ''}`;
+    case 'fact_flag':
+      return `${head} ${e.id} ${e.reason_code}${e.note !== undefined ? `: ${oneLine(e.note)}` : ''}`;
+    case 'gate_refusal':
+      return `${head} ${e.gate}${e.id !== undefined ? ` ${e.id}` : ''}`;
+  }
+}
+
+/** The counts of `brain signals --summary` (REQ-493). */
+function signalSummaryLines(s: SignalSummary): string[] {
+  const repeated = s.zeroHit.queries.filter((q) => q.count >= 3);
+  const hot = s.staleOpens.records.filter((r) => r.count >= 5);
+  const gates = Object.entries(s.gateRefusals.byGate);
+  return [
+    `Summary, last ${String(SIGNALS_SUMMARY_DAYS)} days (${String(s.events)} events)`,
+    `  Zero-hit searches: ${String(s.zeroHit.count)}${
+      repeated.length > 0
+        ? `; 3 or more times: ${repeated.map((q) => `"${oneLine(q.query)}" (${String(q.count)})`).join(', ')}`
+        : ''
+    }`,
+    `  Opens while stale or out of sync: ${String(s.staleOpens.count)}${
+      hot.length > 0
+        ? `; 5 or more times: ${hot.map((r) => `${r.id} (${String(r.count)})`).join(', ')}`
+        : ''
+    }`,
+    `  Flagged records: ${String(s.flags.records.length)}${
+      s.flags.records.length > 0
+        ? `: ${s.flags.records.map((r) => `${r.id} (${r.reasons.join(', ')})`).join(', ')}`
+        : ''
+    }`,
+    `  Gate refusals: ${String(s.gateRefusals.count)}${
+      gates.length > 0 ? ` (${gates.map(([g, n]) => `${g} ${String(n)}`).join(', ')})` : ''
+    }; counted on this machine only, never a reason to change a gate`,
+  ];
+}
+
+/** Record a refused gate attempt as a local signal (SPEC-0027, REQ-491). Never throws. */
+async function noteRefusal(program: Command, context: RunContext, error: GateError): Promise<void> {
+  const events = refusalSignals(error.issues, 'cli');
+  if (events.length === 0) return;
+  try {
+    const env = context.env ?? process.env;
+    const opts = program.opts<GlobalOptions>();
+    const today = opts.today ?? env.BRAIN_TODAY;
+    const root = resolve(context.cwd ?? process.cwd(), opts.ledger);
+    for (const event of events) {
+      await recordSignal(root, event, {
+        env,
+        ...(today !== undefined && isIsoDate(today) ? { today } : {}),
+      });
+    }
+  } catch {
+    // Recording never changes the result of a command.
+  }
 }
 
 /** Run the CLI and return an exit code instead of exiting the process. */
@@ -2209,6 +2417,7 @@ export async function run(argv: readonly string[], context: RunContext = {}): Pr
     if (error instanceof ExitWith) return error.code;
     if (error instanceof GateError) {
       err(`Refused: ${error.message}\n`);
+      await noteRefusal(program, context, error);
       return EXIT.refused;
     }
     if (error instanceof UsageError) {
