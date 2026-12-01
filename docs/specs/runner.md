@@ -2,12 +2,12 @@
 
 - Ledger: SPEC-0022, for work item WI-0032
 - Owner: grahamPatico
-- Status: draft (the ledger record SPEC-0022 is the authority on status)
+- Status: draft; built on the draft at the owner's request on 2026-12-01, before review, and revised the same day after an independent check (the ledger record SPEC-0022 is the authority on status)
 - Updated: 2026-12-01
 - Depends on: phase 1 (the record contract, the `budget` field, REQ-013 the message format), SPEC-0011 (`brain brief`, Step reports, Verifications, the verifier rules; draft), SPEC-0018 (proof by a verifier session, `brain guard`; draft), SPEC-0017 (`metrics.jsonl`, the digest; draft)
 - Design source: the outside review of 2026-11-30, [docs/reviews/2026-11-30-neon.md](../reviews/2026-11-30-neon.md) (section 3, improvement 10), recorded as WI-0032 by SPEC-0014 (REQ-220); the design outline, [docs/design/outline.md](../design/outline.md) (L7 Workspace Manager, Loop Runner, Agent Adapters; C5 Job Contract; C6 Run Record; section 5.5 gate 5, budget and exit)
 
-Nothing in this spec is built. It is a draft for the owner to review, its open questions are unanswered, and WI-0032 stays proposed.
+The code was built on this draft at the owner's request on 2026-12-01, before the owner reviewed it. It is still a draft for the owner to review, its open questions are unanswered, and WI-0032 stays proposed. Building it answers none of the open questions: each choice the draft makes is what the code does until the owner decides otherwise. An independent check of the build on 2026-12-01 found ten defects; the fixes tightened REQ-388, REQ-389, REQ-392, REQ-395, REQ-399, REQ-402, REQ-404, REQ-408, REQ-409 and REQ-411 and the Limits, and loosened nothing.
 
 ## In order to
 

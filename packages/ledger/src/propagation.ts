@@ -1,3 +1,4 @@
+import type { RunCosts } from './runs.js';
 import { join } from 'node:path';
 import { readFile } from 'node:fs/promises';
 import {
@@ -336,6 +337,11 @@ export interface MetricsSnapshot {
   surfaces: { active: number; outOfSync: number; oldestDaysOutOfSync: number };
   misses: { open: number; repeatRate: number };
   issues: Partial<Record<string, number>>;
+  /**
+   * Cost per closed step from runs.jsonl (SPEC-0022, REQ-413). `metricsSnapshot` never sets it;
+   * `brain metrics` adds it only when the run record has an ended run.
+   */
+  runs?: RunCosts;
 }
 
 /** A snapshot of the ledger's health, for the weekly review and for tracking over time. */

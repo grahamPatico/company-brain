@@ -49,6 +49,15 @@ export default tseslint.config(
     },
   },
   {
+    // Fake adapter scripts for the runner tests (SPEC-0022, REQ-415): plain Node, no type information.
+    files: ['packages/*/test/fixtures/**/*.mjs'],
+    ...tseslint.configs.disableTypeChecked,
+    languageOptions: {
+      parserOptions: { projectService: false, project: null },
+      globals: Object.fromEntries(['process', 'setInterval'].map((name) => [name, 'readonly'])),
+    },
+  },
+  {
     files: ['packages/app/public/**/*.js', 'site/assets/**/*.js'],
     languageOptions: {
       sourceType: 'script',

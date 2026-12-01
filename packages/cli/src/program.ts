@@ -84,8 +84,12 @@ import {
   ScanPathError,
   type RenderResult,
   type ScanResult,
+  readRuns,
+  runCosts,
+  formatRunCosts,
 } from '@company-brain/ledger';
 import { formatGuard, GuardUsageError, runGuard } from './guard.js';
+import { brainRun, brainRuns, type SignalSource } from './runner.js';
 import { Command, CommanderError, Option } from 'commander';
 import { parse as parseYaml } from 'yaml';
 
@@ -98,6 +102,11 @@ export interface RunContext {
   isTTY?: boolean;
   /** Ask one question on the terminal and return the answer. Defaults to readline. */
   ask?: (question: string) => Promise<string>;
+  /**
+   * Test seams for `brain run` (SPEC-0022): the kill grace in milliseconds, where signals come from
+   * and the platform name. Defaults: 5000, the process and process.platform.
+   */
+  runner?: { graceMs?: number; signals?: SignalSource; platform?: string };
 }
 
 async function askTerminal(question: string): Promise<string> {
@@ -185,7 +194,15 @@ const { version } = createRequire(import.meta.url)('../package.json') as { versi
 export const CLI_VERSION = version;
 
 /** Exit codes: 0 ok, 1 a gate or check refused, 2 a usage error. */
-export const EXIT = { ok: 0, refused: 1, usage: 2 } as const;
+export const EXIT = { ok: 0, refused: 1, usage: 2, interrupted: 130 } as const;
+
+/** A command that ends with a set exit code after printing its own result (SPEC-0022). */
+class ExitWith extends Error {
+  override name = 'ExitWith';
+  constructor(readonly code: number) {
+    super(`exit ${String(code)}`);
+  }
+}
 
 class UsageError extends Error {
   override name = 'UsageError';
@@ -803,7 +820,11 @@ export function createProgram(context: RunContext = {}): Command {
         }
         return;
       }
-      const snap = metricsSnapshot(await loadLedger(root), options.today ?? todayIso());
+      const loadedLedger = await loadLedger(root);
+      const snap = metricsSnapshot(loadedLedger, options.today ?? todayIso());
+      // SPEC-0022 (REQ-413): a runs part only when runs.jsonl has an ended run.
+      const runLines = await readRuns(root);
+      if (runLines.some((r) => r.event === 'end')) snap.runs = runCosts(loadedLedger, runLines);
       if (opts.record) await recordMetrics(root, snap);
       if (opts.json) {
         println(JSON.stringify(snap, null, 2));
@@ -824,6 +845,7 @@ export function createProgram(context: RunContext = {}): Command {
         println(
           `  check problems: ${gates.length === 0 ? 'none' : gates.map(([g, n]) => `${g} ${String(n)}`).join(', ')}`,
         );
+        if (snap.runs !== undefined) println(formatRunCosts(snap.runs));
       }
       if (opts.record && !opts.json) println(`Recorded in ${label()}/metrics.jsonl`);
     });
@@ -1572,6 +1594,111 @@ export function createProgram(context: RunContext = {}): Command {
       if (result.failed) throw new CheckFailed();
     });
 
+  // SPEC-0022 (draft): the opt-in step runner (REQ-395 to REQ-412). Off unless config.yaml has a
+  // runner key; it writes a Step report or a Verification and nothing else on a record.
+  const runnerIO = () => {
+    const opts = program.opts<GlobalOptions>();
+    const { options } = globals();
+    return {
+      cwd,
+      ledger: opts.ledger,
+      env,
+      out,
+      err,
+      ...(options.today !== undefined ? { today: options.today } : {}),
+      ...(context.runner?.graceMs !== undefined ? { graceMs: context.runner.graceMs } : {}),
+      ...(context.runner?.signals !== undefined ? { signals: context.runner.signals } : {}),
+      ...(context.runner?.platform !== undefined ? { platform: context.runner.platform } : {}),
+    };
+  };
+  const limit = (flag: string, value: string | undefined): number | undefined => {
+    if (value === undefined) return undefined;
+    const n = Number(value);
+    if (value.trim().length === 0 || !Number.isFinite(n) || n < 0) {
+      throw new UsageError(`${flag} must be a number of 0 or more, got "${value}"`);
+    }
+    return n;
+  };
+
+  program
+    .command('run')
+    .description(
+      'run one step with a configured adapter in a fresh worktree under its budget (SPEC-0022, draft); off unless config.yaml has a runner key. It writes only a Step report or a Verification, and never pushes',
+    )
+    .argument('<step-id>', 'the step to run')
+    .option('--adapter <name>', 'the adapter to use instead of runner.worker or runner.verifier')
+    .option('--verify', 'run the verifier for the latest Step report instead of a worker')
+    .option('--then-verify', 'run the worker, then the verifier when the worker ended ok')
+    .option('--at <ref>', 'with --verify: the commit to check out')
+    .option(
+      '--allow-same-adapter',
+      'let the verifier use the worker adapter; the Verification says so',
+    )
+    .option('--max-minutes <n>', 'lower the wall clock limit')
+    .option('--max-usd <n>', 'lower the cost limit')
+    .option(
+      '--show-output',
+      "pass the adapter's output to standard error (a private terminal only)",
+    )
+    .option('--json', 'print the end line of the run record')
+    .action(
+      async (
+        id: string,
+        opts: {
+          adapter?: string;
+          verify?: boolean;
+          thenVerify?: boolean;
+          at?: string;
+          allowSameAdapter?: boolean;
+          maxMinutes?: string;
+          maxUsd?: string;
+          showOutput?: boolean;
+          json?: boolean;
+        },
+      ) => {
+        if (opts.verify === true && opts.thenVerify === true) {
+          throw new UsageError('use --verify or --then-verify, not both');
+        }
+        if (opts.at !== undefined && opts.verify !== true) {
+          throw new UsageError('--at goes with --verify');
+        }
+        const maxMinutes = limit('--max-minutes', opts.maxMinutes);
+        const maxUsd = limit('--max-usd', opts.maxUsd);
+        const result = await brainRun(runnerIO(), id, {
+          ...(opts.adapter !== undefined ? { adapter: opts.adapter } : {}),
+          ...(opts.verify === true ? { verify: true } : {}),
+          ...(opts.thenVerify === true ? { thenVerify: true } : {}),
+          ...(opts.at !== undefined ? { at: opts.at } : {}),
+          ...(opts.allowSameAdapter === true ? { allowSameAdapter: true } : {}),
+          ...(maxMinutes !== undefined ? { maxMinutes } : {}),
+          ...(maxUsd !== undefined ? { maxUsd } : {}),
+          ...(opts.showOutput === true ? { showOutput: true } : {}),
+          ...(opts.json === true ? { json: true } : {}),
+        });
+        if (result.exitCode !== 0) throw new ExitWith(result.exitCode);
+      },
+    );
+
+  program
+    .command('runs')
+    .description(
+      'list recent runs, live runs and orphans (SPEC-0022, draft); only reads unless --sweep is given',
+    )
+    .option('--sweep', 'remove orphan runs: kill, clean up and record them as crashed')
+    .option('--dry-run', 'with --sweep: print the plan and change nothing')
+    .option('--json', 'print JSON')
+    .action(async (opts: { sweep?: boolean; dryRun?: boolean; json?: boolean }) => {
+      if (opts.dryRun === true && opts.sweep !== true) {
+        throw new UsageError('--dry-run goes with --sweep');
+      }
+      const code = await brainRuns(runnerIO(), {
+        ...(opts.sweep === true ? { sweep: true } : {}),
+        ...(opts.dryRun === true ? { dryRun: true } : {}),
+        ...(opts.json === true ? { json: true } : {}),
+      });
+      if (code !== 0) throw new ExitWith(code);
+    });
+
   program
     .command('app')
     .description('open the workspace: a local web app for today, triage, routines and knowledge')
@@ -1753,6 +1880,7 @@ export async function run(argv: readonly string[], context: RunContext = {}): Pr
       return error.exitCode === 0 ? EXIT.ok : EXIT.usage;
     }
     if (error instanceof CheckFailed) return EXIT.refused;
+    if (error instanceof ExitWith) return error.code;
     if (error instanceof GateError) {
       err(`Refused: ${error.message}\n`);
       return EXIT.refused;

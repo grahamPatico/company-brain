@@ -17,6 +17,7 @@ import { z } from 'zod';
 import { FrontMatterError, parseRecordText, stringifyRecord } from './frontmatter.js';
 import { parseId } from './ids.js';
 import {
+  budgetSchema,
   handle,
   idPattern,
   isoDate,
@@ -34,6 +35,91 @@ export const PROPOSALS_FOLDER = 'proposals';
 export const PROPOSALS_ARCHIVE_FOLDER = 'proposals/archive';
 /** A proposal file name: the target id, a hyphen and a number, such as WI-0008-1.md. */
 export const PROPOSAL_NAME_RE = /^([A-Z]+-\d{4,})-(\d+)\.md$/;
+
+/** An environment variable name an adapter may receive (SPEC-0022, REQ-387). Never a value. */
+export const ENV_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
+/** The placeholder an adapter's command uses for the brief file (SPEC-0022, REQ-387). */
+export const BRIEF_PLACEHOLDER = '{brief}';
+
+/**
+ * One adapter of the step runner (SPEC-0022, draft, REQ-387): a command written as an argument
+ * list, how the brief reaches it, and the names (never the values) of the environment variables
+ * it needs. A command written as one string is refused, so nothing is ever run through a shell.
+ */
+export const adapterSchema = z
+  .strictObject({
+    name: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9-]*$/, {
+      error: 'must be letters, digits and hyphens',
+    }),
+    command: z
+      .array(z.string().min(1, { error: 'an argument may not be empty' }), {
+        error: 'must be a list of arguments, not one string (no shell is used)',
+      })
+      .min(1, { error: 'needs at least one argument' }),
+    brief: z.enum(['stdin', 'file']),
+    env: z
+      .array(
+        z.string().regex(ENV_NAME_RE, {
+          error: 'must be the name of an environment variable, never a value',
+        }),
+      )
+      .optional(),
+  })
+  .superRefine((adapter, ctx) => {
+    const holders = adapter.command.filter((arg) => arg.includes(BRIEF_PLACEHOLDER)).length;
+    if (adapter.brief === 'file' && holders !== 1) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['command'],
+        message: `with brief: file exactly one argument must contain ${BRIEF_PLACEHOLDER}`,
+      });
+    }
+    if (adapter.brief === 'stdin' && holders !== 0) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['command'],
+        message: `with brief: stdin no argument may contain ${BRIEF_PLACEHOLDER}`,
+      });
+    }
+  });
+
+export type RunnerAdapter = z.infer<typeof adapterSchema>;
+
+/**
+ * The `runner` key of config.yaml (SPEC-0022, draft, REQ-386). Absent means `brain run` is off.
+ * `worker` and `verifier` name listed adapters, and adapter names are unique.
+ */
+export const runnerSchema = z
+  .strictObject({
+    adapters: z.array(adapterSchema).min(1, { error: 'name at least one adapter' }),
+    worker: z.string(),
+    verifier: z.string().optional(),
+    budget: budgetSchema.optional(),
+  })
+  .superRefine((runner, ctx) => {
+    const names = runner.adapters.map((a) => a.name);
+    names.forEach((name, i) => {
+      if (names.indexOf(name) !== i) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['adapters', i, 'name'],
+          message: `adapter ${name} is listed more than once`,
+        });
+      }
+    });
+    for (const key of ['worker', 'verifier'] as const) {
+      const name = runner[key];
+      if (name !== undefined && !names.includes(name)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [key],
+          message: `names ${name}, which is not a listed adapter`,
+        });
+      }
+    }
+  });
+
+export type RunnerConfig = z.infer<typeof runnerSchema>;
 
 export const configSchema = z.strictObject({
   owners: z.array(
@@ -65,6 +151,8 @@ export const configSchema = z.strictObject({
    * REQ-288, REQ-296). The guard reads this list from the base ref only.
    */
   guard: z.strictObject({ people: z.array(handle) }).optional(),
+  /** The opt-in step runner (SPEC-0022, draft, REQ-386). Absent means `brain run` is off. */
+  runner: runnerSchema.optional(),
 });
 
 export type LedgerConfig = z.infer<typeof configSchema>;
