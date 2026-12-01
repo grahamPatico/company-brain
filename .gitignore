@@ -36,3 +36,6 @@ pnpm-debug.log*
 .review.lock
 .retro.lock
 .import.lock
+
+# The status page brain status-page writes by default (SPEC-0026): generated, not committed
+status-page/
