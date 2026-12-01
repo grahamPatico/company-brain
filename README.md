@@ -125,7 +125,7 @@ Metrics for ledger on 2026-11-24
 | **Goals, Plans, Knowledge, Activity** | Goals with their linked work, specs waiting for review, facts with the pages that repeat them, decisions, lessons, and a timeline of every dated change. Goals draws a timeline of each goal with its milestones, Plans draws a progress bar per open project with its exit clock, and Knowledge draws a freshness map of facts and tracked pages; a project page shows its steps and a fact page shows what it depends on and feeds. Each chart has a "View as table" equivalent. |
 | **Ask an AI** | The context brief (below), a copy button, and how to hand it to Claude, an MCP client or any model through OpenRouter. |
 
-The **New** button (or the `n` key) creates any record from a form. Every record page has **Edit** (fields and body), a fact has **Change the claim**, and a surface or fact has **Mark verified**. Each of these is a normal edit to a ledger file, run through the same gates as the CLI. See the [workspace guide](docs/guide/workspace.md) and [write and edit](docs/guide/write-and-edit.md).
+The **New** button (or the `n` key) creates any record from a form. Every record page has **Edit** (fields and body), a fact has **Change the claim**, and a surface or fact has **Mark verified**. Each of these is a normal edit to a ledger file, run through the same gates as the CLI. A current fact or active surface also has **Flag suspect**: it records a local signal on this computer (never an edit) that `brain retro --with-signals` turns into a proposed check. See the [workspace guide](docs/guide/workspace.md) and [write and edit](docs/guide/write-and-edit.md).
 
 Planning a task asks for an estimate and an optional "when and where" ("right after standup"). That is deliberate: stating when and where you will do something had a medium-to-large effect on follow-through (d = 0.65) across 94 studies ([Gollwitzer and Sheeran, 2006](https://www.socmot.uni-konstanz.de/publications/implementation-intentions-and-goal-achievement-meta-analysis-effects-and-processes)).
 
@@ -177,6 +177,7 @@ Run `brain --help`, or `brain <command> --help`, for every option. Every command
 | The daily loop | `capture`, `triage`, `plan`, `today`, `todo`, `routine-done`, `app` | [workspace](docs/guide/workspace.md) |
 | Facts and copies | `change`, `verify`, `impact`, `trace`, `render`, `scan` | [render and scan](docs/guide/render-and-scan.md) |
 | Measure and review | `timeline`, `metrics`, `repeats`, `digest`, `review`, `retro`, `status-page` | [memory and history](docs/guide/memory-and-history.md), [retro](docs/guide/retro.md) |
+| Local signals | `flag`, `signals` (`brain flag FACT-0001 --reason outdated` marks a fact suspect; `brain signals --summary` shows this machine's friction; `brain retro --with-signals` turns it into proposals) | [retro](docs/guide/retro.md#local-signals) |
 | Agents | `context`, `step`, `brief`, `project`, `step-report`, `step-verify`, `run`, `runs` | [finish big projects](docs/guide/finish-big-projects.md), [runner](docs/guide/runner.md) |
 | Proposals and guard | `proposals`, `proposal`, `approve`, `reject`, `guard` | [ledger and gates](docs/guide/ledger-and-gates.md) |
 | Outside tools | `import` (off unless `config.yaml` has a `connectors` key) | [import](docs/guide/import.md), [connect your tools](docs/guide/connect-your-tools.md) |
@@ -229,6 +230,7 @@ Everything marked built below is merged on `main` and covered by tests in CI. Mo
 | Fact lineage: `sources`, `depends_on`, G7, `trace` | [SPEC-0024](docs/specs/fact-lineage.md) | Built, spec draft |
 | Fast find and to-do: `find`, `todo`, ranked search, Day / Week / Month on Today | [SPEC-0025](docs/specs/find-and-todo.md) | Built, spec draft |
 | Milestones, workspace charts, `goal-plan`, `status-page` | [SPEC-0026](docs/specs/visuals-and-milestones.md) | Built, spec draft |
+| Local signals: `brain flag`, `brain signals`, `retro --with-signals`, Flag suspect | [SPEC-0027](docs/specs/local-signals.md) | Built, spec draft |
 | The ledger site, a generated read-only website | [SPEC-0005](docs/specs/ledger-site.md) | Spec draft, not built |
 | The Notion mirror | [SPEC-0006](docs/specs/notion-mirror.md) | Spec draft, not built |
 | Instances and upgrades | [SPEC-0007](docs/specs/instances-and-upgrades.md) | Spec draft, not built |

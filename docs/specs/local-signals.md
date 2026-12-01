@@ -67,7 +67,7 @@ With `--with-signals`, `brain retro` adds these findings to its own. Each is a p
 | `flagged-fact` | A current fact or active surface with 1 or more `fact_flag` events in the window | `flagged-fact:<id>` | `<id>@<date>` per flag | `Retro: check flagged record <id> (<reason codes>)` |
 | `proposal-churn` | 3 or more proposals targeting one record, rejected in the window or in the 30 days to today, whichever is longer, read from `proposals/archive/` | `proposal-churn:<id>` | `<id>@<date>` per rejection | `Retro: clarify spec or rules for <id> (<n> rejected proposals)` |
 
-The normalized query is NFKC, lowercase, one line, spaces collapsed. The slug is its letters and digits joined by single hyphens, at most 48 characters. The owner of a `missing-topic` proposal is the person retro runs as; the others go to the owner of the record they name, as SPEC-0021 does. The body of a proposal from a local signal says the evidence came from one machine.
+A hit on a work item whose body carries the same `Retro-key: missing-topic:<slug>` line does not count as finding something: it is retro's own proposal, and counting it would drop the key on the next run instead of deduping it. The normalized query is NFKC, lowercase, one line, spaces collapsed. The slug is its letters and digits joined by single hyphens, at most 48 characters. The owner of a `missing-topic` proposal is the person retro runs as; the others go to the owner of the record they name, as SPEC-0021 does. The body of a proposal from a local signal says the evidence came from one machine.
 
 ## Done test
 
