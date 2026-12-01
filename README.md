@@ -55,8 +55,9 @@ Four ideas, in order.
 | G4 fix in place | A mistake (a "miss") closes only when a check now runs where it happened. A note is not a fix. |
 | G5 no orphans | Nothing live is owned by someone who has left. Records can be owned by a role. |
 | G6 in sync | A surface fails when a fact it cites changed after the surface was last checked. |
+| G7 upstream in sync | A fact fails when a fact it depends on (`depends_on`) changed or was retired after it was last changed or verified. |
 
-All six are built. `brain check` also prints date warnings (a fact or page not verified for too long, a project past its review date, scope added to a project without approval). Warnings exit 0 unless you pass `--strict`.
+All seven are built (G7 under a draft spec, SPEC-0024). `brain check` also prints date warnings (a fact or page not verified for too long, a project past its review date, scope added to a project without approval). Warnings exit 0 unless you pass `--strict`.
 
 **4. Everything else is a view, and the views measure.** `brain check` lists every broken rule. `brain impact`, `brain timeline` and `brain metrics` show who must update what, what changed when, and the trend over time. `brain digest` and `brain review` turn that into a daily summary and a weekly review page.
 
@@ -174,7 +175,7 @@ Run `brain --help`, or `brain <command> --help`, for every option. Every command
 | Set up and records | `init`, `new`, `list` | [quick start](docs/guide/quickstart.md) |
 | Work and gates | `next`, `close`, `stop`, `check`, `handoff` | [ledger and gates](docs/guide/ledger-and-gates.md) |
 | The daily loop | `capture`, `triage`, `plan`, `today`, `routine-done`, `app` | [workspace](docs/guide/workspace.md) |
-| Facts and copies | `change`, `verify`, `impact`, `render`, `scan` | [render and scan](docs/guide/render-and-scan.md) |
+| Facts and copies | `change`, `verify`, `impact`, `trace`, `render`, `scan` | [render and scan](docs/guide/render-and-scan.md) |
 | Measure and review | `timeline`, `metrics`, `repeats`, `digest`, `review`, `retro` | [memory and history](docs/guide/memory-and-history.md), [retro](docs/guide/retro.md) |
 | Agents | `context`, `step`, `brief`, `project`, `step-report`, `step-verify`, `run`, `runs` | [finish big projects](docs/guide/finish-big-projects.md), [runner](docs/guide/runner.md) |
 | Proposals and guard | `proposals`, `proposal`, `approve`, `reject`, `guard` | [ledger and gates](docs/guide/ledger-and-gates.md) |
@@ -225,6 +226,7 @@ Everything marked built below is merged on `main` and covered by tests in CI. Mo
 | `brain retro` | [SPEC-0021](docs/specs/retro.md) | Built, spec draft |
 | `brain run` and `brain runs`, the local step runner | [SPEC-0022](docs/specs/runner.md) | Built, off by default |
 | `brain import`, read-in connectors for the code host and project tool | [SPEC-0023](docs/specs/connectors.md) | Built, off by default |
+| Fact lineage: `sources`, `depends_on`, G7, `trace` | [SPEC-0024](docs/specs/fact-lineage.md) | Built, spec draft |
 | The ledger site, a generated read-only website | [SPEC-0005](docs/specs/ledger-site.md) | Spec draft, not built |
 | The Notion mirror | [SPEC-0006](docs/specs/notion-mirror.md) | Spec draft, not built |
 | Instances and upgrades | [SPEC-0007](docs/specs/instances-and-upgrades.md) | Spec draft, not built |

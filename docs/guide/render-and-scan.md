@@ -1,8 +1,8 @@
 ---
 title: Keep docs true with render and scan
-summary: Fill product sheets and support answers from facts with brain render, so a changed fact updates them with one command, and find files that still hold an old value with brain scan.
+summary: Fill pages from facts with brain render, find files that still hold an old value with brain scan, and trace what a fact is worked out from with brain trace.
 order: 13
-last_reviewed: 2026-11-30
+last_reviewed: 2026-12-01
 status: partly built
 tooling: false
 cites: []
@@ -10,6 +10,9 @@ sources:
   - title: "Render and scan spec (SPEC-0020, draft)"
     url: https://github.com/grahamPatico/company-brain/blob/main/docs/specs/render-scan.md
     checked: 2026-11-30
+  - title: "Fact lineage spec (SPEC-0024, draft)"
+    url: https://github.com/grahamPatico/company-brain/blob/main/docs/specs/fact-lineage.md
+    checked: 2026-12-01
   - title: "Change propagation spec (SPEC-0004)"
     url: https://github.com/grahamPatico/company-brain/blob/main/docs/specs/change-propagation.md
     checked: 2026-11-30
@@ -46,6 +49,31 @@ Rendering is not a person's check. It sets `rendered`, never `verified`, so the 
 `brain scan <folder>` reads the old claims and values of changed facts from their `Changed` sections and searches the text files in that folder: Markdown, text, HTML, CSV, JSON, YAML, Liquid and reStructuredText (`--ext` replaces the list). It prints `file:line`, the fact, the old text and whether it was an exact or a number match (`$1,200` also finds `1200 USD`), and whether the file is a rendered page or unlinked. It never prints the line itself.
 
 Scan only reads. It skips `.git`, `node_modules`, the ledger folder, symbolic links, binary files and files over 1 MiB, and stops after 5,000 files or 1,000 matches. It exits 0 when clean, 1 when it found something, and 2 when it stopped early and found nothing (or for a bad path, a bad option or a `--fact` that does not exist). A person decides what each match means.
+
+## Trace where a fact comes from
+
+A fact can carry two optional fields (SPEC-0024, also a draft):
+
+- `sources`: where the claim came from, hop by hop. Up to five entries, each a `ref` with an optional `date` and `note`, and a `via` one level deeper, at most three levels in all. `source` stays the one-line summary. A `ref` is text only: no command opens a file or a web page named there.
+- `depends_on`: the facts this one is worked out from, such as a landed cost that relies on a unit cost. Up to 20 fact ids.
+
+```yaml
+source: "Q4 unit economics sheet"
+source_date: 2026-11-15
+sources:
+  - ref: "docs/finance/q4-unit-economics.md"
+    date: 2026-11-15
+    via:
+      ref: "Factory quote 441"
+      date: 2026-11-10
+value: "$400"
+depends_on:
+  - FACT-0001
+```
+
+When a fact changes, every current fact that lists it in `depends_on` fails gate G7 (upstream in sync) in `brain check`, and its owner decides: `brain change` if it changed too, or `brain verify` if it still holds. Nothing is rewritten for you. G7 looks one step up only. Verifying leaves `updated` alone, so a fact that absorbs the change stops the flag there; changing it moves the flag one step down, and on to G6 for the pages that cite it. `brain change` and `brain impact` list the direct dependents as out of sync and everything further down as at risk, and add the dependents' owners to the Tell list.
+
+`brain trace FACT-0002` prints the fact, its source chain, the facts it depends on (each marked in sync or STALE) and the facts and pages that depend on it. It writes nothing; `--json` prints the same as data. `brain check` also reports a `depends_on` that names a missing fact, a cycle, or a chain of more than 10 links.
 
 ## Limits
 

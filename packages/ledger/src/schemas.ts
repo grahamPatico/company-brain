@@ -287,24 +287,93 @@ export const decisionSchema = z.strictObject({
   gate_change: z.literal('checker_mode').optional(),
 });
 
-export const factSchema = z.strictObject({
-  id: idOf('FACT'),
-  type: z.literal('fact'),
-  ...common,
-  status: z.enum(FACT_STATUSES),
-  source: nonEmpty,
-  source_date: isoDate,
-  grade: z.enum(EVIDENCE_GRADES),
-  subject: z.enum(FACT_SUBJECTS).optional(),
-  /** The day a person last confirmed the fact still holds (`brain verify`); `updated` stays put. */
-  verified: isoDate.optional(),
-  fresh_days: freshDays.optional(),
-  /**
-   * The short form of the claim, such as `$1,200` or `8 weeks` (SPEC-0020, REQ-329). Templates
-   * place it with `{{FACT-0001.value}}`, and `brain scan` looks for its old values.
-   */
-  value: factValue.optional(),
+/** The longest `ref` of a source hop, and the longest `note` (SPEC-0024, REQ-450). */
+export const SOURCE_REF_MAX_CHARS = 200;
+export const SOURCE_NOTE_MAX_CHARS = 120;
+/** At most this many source entries, and this many facts in `depends_on` (REQ-450, REQ-451). */
+export const SOURCES_MAX = 5;
+export const DEPENDS_ON_MAX = 20;
+
+const oneLineText = (max: number) =>
+  z
+    .string()
+    .refine(isOneLine, { error: 'must be one line with no control characters' })
+    .refine((v) => v.length >= 1 && v.length <= max, {
+      error: `must be 1 to ${String(max)} characters`,
+    });
+
+const hopFields = {
+  ref: oneLineText(SOURCE_REF_MAX_CHARS),
+  date: isoDate.optional(),
+  note: oneLineText(SOURCE_NOTE_MAX_CHARS).optional(),
+};
+
+/**
+ * One hop of a fact's source chain (SPEC-0024, REQ-450), unrolled to three levels so a fourth is
+ * refused with a plain message. A `ref` is text only: nothing ever opens or fetches it.
+ */
+const sourceHopDeepest = z.strictObject({
+  ...hopFields,
+  via: z
+    .never({ error: 'a source chain goes at most 3 levels deep (source, sub source, deeper)' })
+    .optional(),
 });
+const sourceHopMiddle = z.strictObject({ ...hopFields, via: sourceHopDeepest.optional() });
+export const sourceHop = z.strictObject({ ...hopFields, via: sourceHopMiddle.optional() });
+
+export interface SourceHop {
+  ref: string;
+  date?: string;
+  note?: string;
+  via?: SourceHop;
+}
+
+export const factSchema = z
+  .strictObject({
+    id: idOf('FACT'),
+    type: z.literal('fact'),
+    ...common,
+    status: z.enum(FACT_STATUSES),
+    source: nonEmpty,
+    source_date: isoDate,
+    grade: z.enum(EVIDENCE_GRADES),
+    subject: z.enum(FACT_SUBJECTS).optional(),
+    /** The day a person last confirmed the fact still holds (`brain verify`); `updated` stays put. */
+    verified: isoDate.optional(),
+    fresh_days: freshDays.optional(),
+    /**
+     * The short form of the claim, such as `$1,200` or `8 weeks` (SPEC-0020, REQ-329). Templates
+     * place it with `{{FACT-0001.value}}`, and `brain scan` looks for its old values.
+     */
+    value: factValue.optional(),
+    /** Where the claim came from, hop by hop (SPEC-0024, REQ-450). `source` stays the summary. */
+    sources: z
+      .array(sourceHop)
+      .min(1, { error: 'must list at least one source, or be left out' })
+      .max(SOURCES_MAX, { error: `must list at most ${String(SOURCES_MAX)} sources` })
+      .optional(),
+    /** The facts this fact relies on (SPEC-0024, REQ-451); a change to one of them is gate G7. */
+    depends_on: z
+      .array(idOf('FACT'))
+      .min(1, { error: 'must list at least one fact, or be left out' })
+      .max(DEPENDS_ON_MAX, { error: `must list at most ${String(DEPENDS_ON_MAX)} facts` })
+      .optional(),
+  })
+  .superRefine((fact, ctx) => {
+    const seen = new Set<string>();
+    for (const [i, dep] of (fact.depends_on ?? []).entries()) {
+      if (dep === fact.id) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['depends_on', i],
+          message: 'must not list the fact itself',
+        });
+      } else if (seen.has(dep)) {
+        ctx.addIssue({ code: 'custom', path: ['depends_on', i], message: `lists ${dep} twice` });
+      }
+      seen.add(dep);
+    }
+  });
 
 const anyId = z
   .string()
@@ -502,9 +571,11 @@ export const FIELD_ORDER: readonly string[] = [
   'gate_change',
   'source',
   'source_date',
+  'sources',
   'grade',
   'subject',
   'value',
+  'depends_on',
   'attendees',
   'successor',
   'closed',
