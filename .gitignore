@@ -31,3 +31,7 @@ pnpm-debug.log*
 
 # Guides rendered by scripts/build-docs.mjs (SPEC-0012, REQ-190): generated, not committed
 /site/docs/*.html
+
+# Lock files a ledger command holds while it runs (SPEC-0017, SPEC-0021): never committed
+.review.lock
+.retro.lock

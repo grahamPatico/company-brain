@@ -60,7 +60,7 @@ Agents stay read and propose only: the brief says so, the MCP server has no appr
 Big projects stall when an agent loses the plan or says done too early. The agent kit (SPEC-0011, draft) keeps the plan in the ledger and runs one loop: plan, brief, work, verify, approve, resume. An orchestrator breaks the project into small steps, each with a done test; a fresh worker takes one step at a time; a separate verifier checks it; and a person approves. Agents read and propose; they never approve.
 
 - The guide: [docs/guide/finish-big-projects.md](docs/guide/finish-big-projects.md), and [agents-any-model.md](docs/guide/agents-any-model.md) for models other than Claude.
-- The Claude Code plugin: [plugins/company-brain](plugins/company-brain), with the skills `brain-catch-up`, `brain-plan-project`, `brain-orchestrate` and `brain-propose`, and the subagents orchestrator, researcher, step-worker and verifier.
+- The Claude Code plugin: [plugins/company-brain](plugins/company-brain), with the skills `brain-catch-up`, `brain-plan-project`, `brain-orchestrate`, `brain-propose` and `brain-retro`, and the subagents orchestrator, researcher, step-worker and verifier.
 
 ## Site and guides
 

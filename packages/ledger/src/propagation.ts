@@ -263,12 +263,20 @@ export interface TimelineEvent {
   date: string;
   id: string;
   kind:
-    'created' | 'changed' | 'verified' | 'stopped' | 'handed off' | 'triaged' | 'done' | 'rendered';
+    | 'created'
+    | 'changed'
+    | 'verified'
+    | 'stopped'
+    | 'handed off'
+    | 'triaged'
+    | 'done'
+    | 'rendered'
+    | 'retro';
   text: string;
 }
 
 const SECTION_RE =
-  /^## (Changed|Verified|Stopped|Handed off|Triaged|Done|Rendered) (\d{4}-\d{2}-\d{2})[ \t]*\n\n?([^\n]*)/gm;
+  /^## (Changed|Verified|Stopped|Handed off|Triaged|Done|Rendered|Retro) (\d{4}-\d{2}-\d{2})[ \t]*\n\n?([^\n]*)/gm;
 
 /**
  * The title a record had when it was created. `brain change` appends sections in order, so the
@@ -301,6 +309,7 @@ export function timeline(
   }
   const order = [
     'created',
+    'retro',
     'triaged',
     'changed',
     'rendered',

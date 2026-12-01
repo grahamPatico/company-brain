@@ -2,12 +2,12 @@
 
 - Ledger: SPEC-0021, for work item WI-0031
 - Owner: grahamPatico
-- Status: draft (the ledger record SPEC-0021 is the authority on status)
+- Status: draft, built at the owner's request before approval (the ledger record SPEC-0021 is the authority on status)
 - Updated: 2026-12-01 (after the independent check: owner fallback, load problems, distinct evidence tokens, older evidence, lock files, the agenda item 8 line)
 - Depends on: phase 1 (the record contract, REQ-013 the message format, REQ-030 and REQ-033 no new MCP tool), SPEC-0003 (misses, `repeat_of`, `check`, G4, `brain repeats`; draft), SPEC-0011 (Step reports and Verifications, the plugin; draft), SPEC-0015 (the proposal inbox; draft), SPEC-0017 (the digest and the weekly review page; draft), SPEC-0018 (`brain guard`; draft), SPEC-0019 (the workspace forms; draft)
 - Design source: the outside review of 2026-11-30, [docs/reviews/2026-11-30-neon.md](../reviews/2026-11-30-neon.md) (section 3, improvement 9), recorded as WI-0031 by SPEC-0014 (REQ-220); the design outline, [docs/design/outline.md](../design/outline.md) (section 2 "every miss becomes a rule", L7, L9 Retro Workflow)
 
-Nothing in this spec is built.
+Built on this draft at the owner's request (2026-12-01): `brain retro`, its library module, the review page lines, the plugin skill, the guide and the tests are in the repository. After an independent check the same day, REQ-385 was added and REQ-363, REQ-365, REQ-366, REQ-370, REQ-372 to REQ-375, REQ-377 and done test step 6 were corrected; none of these loosens a rule or a gate. The spec is still a draft for the owner to review, its open questions are unanswered, and WI-0031 stays proposed.
 
 ## In order to
 

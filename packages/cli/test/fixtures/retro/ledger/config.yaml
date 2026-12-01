@@ -1,0 +1,6 @@
+owners:
+  - handle: ana
+    wip_cap: 3
+  - handle: ben
+    wip_cap: 3
+default_wip_cap: 3

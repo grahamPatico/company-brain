@@ -1,6 +1,6 @@
 ---
 title: The Claude Code plugin
-summary: What is in the company-brain plugin for Claude Code (four skills, four subagents, the MCP server config), how to load it, and which Claude Code rules it depends on, each checked against a dated fact.
+summary: What is in the company-brain plugin for Claude Code (five skills, four subagents, the MCP server config), how to load it, and which Claude Code rules it depends on, each checked against a dated fact.
 order: 10
 last_reviewed: 2026-11-30
 status: partly built
@@ -44,7 +44,7 @@ Everything lives in `plugins/company-brain/`, laid out the way Claude Code expec
 | Part | Files | What it does |
 |---|---|---|
 | Manifest | `.claude-plugin/plugin.json` | Names the plugin `company-brain`, version 0.1.0, license Apache-2.0 |
-| Skills | `skills/brain-catch-up`, `brain-plan-project`, `brain-orchestrate`, `brain-propose` | Catch up from the ledger, turn a spec into steps, run the loop, write proposals (never approvals) |
+| Skills | `skills/brain-catch-up`, `brain-plan-project`, `brain-orchestrate`, `brain-propose`, `brain-retro` | Catch up from the ledger, turn a spec into steps, run the loop, write proposals (never approvals), run the retro and draft wording for its proposals |
 | Subagents | `agents/orchestrator.md`, `step-worker.md`, `verifier.md`, `researcher.md` | Plan and delegate, do one step, check one step, research with dated sources |
 | MCP config | `.mcp.json` | Starts `brain-mcp` over stdio against `./ledger`, or the folder in `BRAIN_LEDGER` |
 | Marketplace | `.claude-plugin/marketplace.json` at the repository root | Lists the plugin so it can be added from this repository |
