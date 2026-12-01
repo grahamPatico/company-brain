@@ -115,6 +115,7 @@ describe('brain render (SPEC-0020)', () => {
     const current = await brain('render', '--check');
     expect(current.code).toBe(EXIT.ok);
     expect(current.stdout).toMatch(/SURF-0001 {2}current/);
+    expect(await tree()).toEqual(before);
     await put('docs/product-sheet.md', `${await read('docs/product-sheet.md')}edit\n`);
     before = await tree();
     const refused = await brain('render', '--check');
