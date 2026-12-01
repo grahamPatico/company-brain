@@ -18,7 +18,9 @@ import { FrontMatterError, parseRecordText, stringifyRecord } from './frontmatte
 import { parseId } from './ids.js';
 import {
   handle,
+  isoDate,
   RECORD_TYPES,
+  roleName,
   TYPE_INFO,
   validateRecordData,
   type RecordData,
@@ -33,15 +35,19 @@ export const configSchema = z.strictObject({
     z.strictObject({
       handle,
       wip_cap: z.number().int().nonnegative(),
+      /** The date this person left. Live records they own or check fail gate G5. */
+      left: isoDate.optional(),
     }),
   ),
   default_wip_cap: z.number().int().nonnegative().default(3),
+  /** Roles a record may name as `role:<name>`; each is held by one listed owner. */
+  roles: z.array(z.strictObject({ name: roleName, holder: handle })).optional(),
 });
 
 export type LedgerConfig = z.infer<typeof configSchema>;
 
-/** Which rule a problem breaks. G1 to G3 are the Phase 1 gates. */
-export type IssueGate = 'G1' | 'G2' | 'G3' | 'schema' | 'link' | 'config';
+/** Which rule a problem breaks. G1 to G3 are the Phase 1 gates; G4 and G5 are SPEC-0003. */
+export type IssueGate = 'G1' | 'G2' | 'G3' | 'G4' | 'G5' | 'schema' | 'link' | 'config';
 
 export interface Issue {
   gate: IssueGate;

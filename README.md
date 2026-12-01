@@ -23,6 +23,7 @@ What exists today:
 | Piece | State |
 |---|---|
 | `@company-brain/ledger`: record schemas, front matter read and write, id allocation, gates G1 to G3, validation | Built, Phase 1 slice |
+| Learning loop (SPEC-0003, draft): gates G4 fix in place and G5 no orphans, role owners, `brain repeats`, `brain handoff` | Built in a draft pull request, waiting on spec approval |
 | `@company-brain/cli`: the `brain` command (`init`, `new`, `list`, `next`, `close`, `stop`, `check`) | Built, Phase 1 slice |
 | `@company-brain/mcp-server`: `ledger_get`, `ledger_query`, `ledger_propose` (read and propose only) | Built, Phase 1 slice |
 | [`./ledger`](ledger): this project's own tracker, checked in CI with `brain check` | In use |
@@ -98,6 +99,11 @@ Gates in this slice:
 - **G1 one owner**: every record has an owner listed in `ledger/config.yaml`.
 - **G2 spec first**: a task or project that is active or done links to an approved spec.
 - **G3 WIP cap**: no owner has more active work items than their stated cap.
+
+Gates proposed in [SPEC-0003](docs/specs/learning-loop.md) (draft, built in a draft pull request):
+
+- **G4 fix in place**: a miss closes only when it names a `check` (`gate:`, `ci:`, `test:` or `form:`) that now runs where the mistake happens. A `rule_change` alone is a note, not a fix. Misses link the earlier miss they repeat with `repeat_of`, and `brain repeats` shows the repeat rate and the longest chains.
+- **G5 no orphans**: an owner in `config.yaml` can have a `left` date. A live record owned or checked by someone who left fails `brain check`, and `brain handoff <from> --to <to>` moves every live record in one step, refusing if it would break a gate. Records can also be owned by a role (`owner: role:finance-lead`), held by one person in `config.yaml`, so a departure is a one-line change.
 
 The full contract is in [docs/specs/phase-1.md](docs/specs/phase-1.md).
 

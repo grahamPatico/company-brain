@@ -1,6 +1,6 @@
 import { join, posix } from 'node:path';
 import { stringifyRecord } from './frontmatter.js';
-import { checkLedger, formatIssue, newIssues, wipCapFor } from './gates.js';
+import { checkLedger, formatIssue, newIssues, resolveOwner, wipCapFor } from './gates.js';
 import { nextId, parseId } from './ids.js';
 import {
   isRecordType,
@@ -142,9 +142,14 @@ function withRecord(ledger: Ledger, data: RecordData, body: string): Ledger {
   return { ...ledger, records };
 }
 
+/** Active work items whose owner resolves to the same person as `owner`. */
 function activeCount(ledger: Ledger, owner: string): LedgerRecord[] {
+  const person = resolveOwner(ledger, owner) ?? owner;
   return ledger.records.filter(
-    (r) => r.type === 'work_item' && r.data.owner === owner && r.data.status === 'active',
+    (r) =>
+      r.type === 'work_item' &&
+      (resolveOwner(ledger, r.data.owner) ?? r.data.owner) === person &&
+      r.data.status === 'active',
   );
 }
 
@@ -159,15 +164,18 @@ export function gateChange(ledger: Ledger, data: RecordData, body: string): Issu
   );
   if (data.type === 'work_item' && data.status === 'active') {
     const before = findRecord(ledger, data.id);
-    const wasActive = before?.data.status === 'active' && before.data.owner === data.owner;
-    const cap = wipCapFor(ledger, data.owner);
+    const person = resolveOwner(ledger, data.owner) ?? data.owner;
+    const wasActive =
+      before?.data.status === 'active' &&
+      (resolveOwner(ledger, before.data.owner) ?? before.data.owner) === person;
+    const cap = wipCapFor(ledger, person);
     const current = activeCount(ledger, data.owner).filter((r) => r.id !== data.id);
     if (!wasActive && current.length + 1 > cap) {
       blocking.push({
         gate: 'G3',
         id: data.id,
         file: recordFile(data.type, data.id),
-        message: `${data.owner} already has ${current.length} active work items (cap ${cap}); close or stop one first: ${current
+        message: `${person} already has ${current.length} active work items (cap ${cap}); close or stop one first: ${current
           .map((r) => r.id)
           .join(', ')}`,
       });
