@@ -213,7 +213,11 @@ describe('REQ-395 brain run refuses and writes nothing', () => {
     const codes = results.map((res) => res.code).sort();
     expect(codes, results.map((res) => res.stderr).join('\n')).toEqual([0, 1]);
     const loser = results.find((res) => res.code === 1);
-    expect(loser?.stderr).toMatch(/^Refused: /);
+    // When the winner has already written to the ledger, the loser truthfully notes uncommitted
+    // changes before it is refused, so the refusal is the last line, not always the first.
+    const said = (loser?.stderr ?? '').trimEnd().split('\n');
+    expect(said.at(-1)).toMatch(/^Refused: /);
+    expect(said.slice(0, -1).every((line) => line.startsWith('note: '))).toBe(true);
     const lines = x.runs();
     expect(lines.map((l) => `${l.run} ${l.event}`)).toEqual(['WI-0002-1 start', 'WI-0002-1 end']);
     expect(x.lastEnd()).toMatchObject({ outcome: 'ok', cleanup: 'removed' });
