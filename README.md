@@ -324,7 +324,7 @@ The full contract is in [docs/specs/phase-1.md](docs/specs/phase-1.md), with add
 
 The guides live as Markdown in [docs/guide](docs/guide) (start at the [index](docs/guide/index.md)), so they read well here too. Each one carries the date it was last reviewed, its sources and a built, partly built or planned badge. `pnpm site` (or `node scripts/build-docs.mjs`) renders them to `site/docs/` next to the landing page, [site/index.html](site/index.html), using only Node's standard library. `node scripts/check-docs.mjs` fails on broken front matter, links or dashes, and warns when a guide has not been reviewed for 90 days.
 
-CI builds the site and keeps `site/` as a build artifact. The site is not published until a decision record says where. A workflow that publishes `site/` to GitHub Pages exists, but runs only when a person starts it by hand.
+CI builds the site and keeps `site/` as a build artifact. The site is not published until a decision record says where. A workflow that publishes `site/` to GitHub Pages exists, but runs only when a person starts it by hand. [DEC-0013](ledger/decisions/DEC-0013.md) proposes publishing it to the default GitHub Pages address and is waiting on the owner.
 
 ### Plans
 
