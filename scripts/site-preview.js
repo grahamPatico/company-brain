@@ -89,6 +89,17 @@ const wipRows = snap.wip.map(
     `${who(w.person)}: ${w.active} of ${w.cap} active${w.active > w.cap ? ' (over the cap)' : w.active === w.cap ? ' (full)' : ''}`,
 );
 
+// Progress of a goal: its work items by status, counted from the ledger.
+const progress = (goalId) => {
+  const items = byType('work_item').filter((w) => w.data.goal === goalId);
+  const n = (st) => items.filter((w) => w.data.status === st).length;
+  const done = n('done');
+  const parts = ['active', 'ready', 'blocked', 'proposed']
+    .filter((st) => n(st) > 0)
+    .map((st) => `${n(st)} ${st}`);
+  return `Progress: ${done} of ${items.length} work items done${parts.length ? ` (${parts.join(', ')})` : ''}.`;
+};
+
 // 5. Goals. Targets and readings arrive with REQ-082 to REQ-084, so say so honestly.
 const goalRows = byType('goal')
   .filter(live)
@@ -96,7 +107,7 @@ const goalRows = byType('goal')
     (r) =>
       `${link(r.id)} ${titleOf(r)}: measure "${esc(r.data.metric)}", target date ${esc(r.data.target_date)}` +
       `${r.data.target_date < today ? ' (passed)' : ` (${daysBetween(today, r.data.target_date)} days left)`}. ` +
-      `No readings yet (readings are not built). Owner ${who(r.data.owner)}`,
+      `${progress(r.id)} No readings yet (readings are not built). Owner ${who(r.data.owner)}`,
   );
 
 // 6. Misses.
