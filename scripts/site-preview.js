@@ -133,10 +133,16 @@ try {
   changed = [];
 }
 
+const goalItems = byType('work_item').filter((w) =>
+  byType('goal').some((g) => live(g) && g.id === w.data.goal),
+);
+const goalDone = goalItems.filter((w) => w.data.status === 'done').length;
 const headline = [
   `${issues.length} check problem${issues.length === 1 ? '' : 's'}`,
   `${surfaces.length} page${surfaces.length === 1 ? '' : 's'} out of date`,
   `${workRows.length} work item${workRows.length === 1 ? '' : 's'} late or blocked`,
+  `goals: ${goalDone} of ${goalItems.length} work items done`,
+  changed.length ? `last change ${changed[0].split(':')[0]}` : 'no history',
 ];
 
 const html = `<!doctype html>
