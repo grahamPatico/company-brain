@@ -33,7 +33,7 @@
   "dependencies": {
     "@company-brain/app": "workspace:*",
     "@company-brain/ledger": "workspace:*",
-    "commander": "14.0.3",
+    "commander": "15.1.0",
     "yaml": "2.9.1"
   }
 }
