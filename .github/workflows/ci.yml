@@ -49,7 +49,7 @@ jobs:
         # pnpm run ci ends with the docs check and build, so site/ now holds the landing page
         # and the rendered guides (SPEC-0012, REQ-190). One copy is enough: Node 22 only.
         if: matrix.node == 22
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: site
           path: site/
